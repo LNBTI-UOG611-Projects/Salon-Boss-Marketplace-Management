@@ -1,0 +1,8 @@
+﻿export default function StockLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ height: "100%", overflow: "hidden" }}>
+      {children}
+    </div>
+  );
+}
+

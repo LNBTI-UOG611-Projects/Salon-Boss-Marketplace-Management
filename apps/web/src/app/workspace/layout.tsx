@@ -1,0 +1,19 @@
+import { StockSidebar } from "@/components/stock/StockSidebar";
+import { StockTopbar } from "@/components/stock/StockTopbar";
+
+export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
+      {/* Left sidebar */}
+      <StockSidebar />
+
+      {/* Main content area */}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
+        <StockTopbar />
+        <main style={{ flex: 1, overflow: "hidden" }}>
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
