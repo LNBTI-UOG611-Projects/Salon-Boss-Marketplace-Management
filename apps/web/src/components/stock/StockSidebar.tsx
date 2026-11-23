@@ -43,11 +43,9 @@ const OPS_NAV: NavItem[] = [
 ];
 
 const REPORT_NAV: NavItem[] = [
-  { label: "Stock Reports & Analytics", href: "/workspace/stock/reports",     iconPath: ICONS.barChart },
+  { label: "Reports & Analytics",       href: "/workspace/stock/reports",     iconPath: ICONS.barChart },
   { label: "Stock Activity History",    href: "/workspace/stock/activity",    iconPath: ICONS.clock    },
   { label: "Stock Exceptions",          href: "/workspace/stock/exceptions",  iconPath: ICONS.alert    },
-  { label: "Performance & Goals",       href: "/workspace/stock/performance", iconPath: ICONS.trendUp  },
-  { label: "Goal History & Analytics",  href: "/workspace/stock/goals",       iconPath: ICONS.barChart },
 ];
 
 export function StockSidebar() {

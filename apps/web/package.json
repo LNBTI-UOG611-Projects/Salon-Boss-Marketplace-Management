@@ -4,7 +4,7 @@
   "private": true,
   "description": "BOSSONE.LK web application: marketplace and all staff workspaces",
   "scripts": {
-    "dev": "next dev --port 3000",
+    "dev": "next dev --webpack --port 3000",
     "build": "next build",
     "start": "next start --port 3000",
     "typecheck": "tsc --noEmit",

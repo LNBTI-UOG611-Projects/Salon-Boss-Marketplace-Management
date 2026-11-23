@@ -501,17 +501,6 @@ export function StockTopbar({ title }: StockTopbarProps) {
             </div>
 
             <Link
-              href="/workspace/stock/performance"
-              onClick={() => setShowUserMenu(false)}
-              style={{
-                display: "block", padding: "8px 14px", fontSize: 12,
-                color: "var(--text-secondary)", textDecoration: "none",
-              }}
-            >
-              🎯 My Assigned Goals
-            </Link>
-
-            <Link
               href="/workspace/stock/reports"
               onClick={() => setShowUserMenu(false)}
               style={{
