@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "@/context/ThemeContext";
 
 interface StockTopbarProps {
@@ -71,6 +71,7 @@ const NOTIFICATIONS: NotificationItem[] = [
 
 export function StockTopbar({ title }: StockTopbarProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [selectedPackFilter, setSelectedPackFilter] = useState("All Master Packs");
@@ -106,6 +107,11 @@ export function StockTopbar({ title }: StockTopbarProps) {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  useEffect(() => {
+    const tier = searchParams.get("tier");
+    setSelectedPackFilter(tier === "retail" ? "Retail Units (12u/pk)" : tier === "bulk" ? "Bulk Cartons (24u/pk)" : "All Master Packs");
+  }, [searchParams]);
 
   const filteredSearch = SEARCH_DATABASE.filter((item) => {
     const q = search.trim().toLowerCase();
@@ -332,6 +338,8 @@ export function StockTopbar({ title }: StockTopbarProps) {
       <button
         onClick={toggleTheme}
         title={`Switch to ${theme === "dark" ? "Light" : "Dark"} mode`}
+        aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+        aria-pressed={theme === "dark"}
         style={{
           display: "flex", alignItems: "center", gap: 6,
           background: "var(--bg-card)", border: "1px solid var(--border)",
@@ -480,8 +488,8 @@ export function StockTopbar({ title }: StockTopbarProps) {
             }}
           >RP</div>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.2 }}>Rajan P.</div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", lineHeight: 1.2 }}>Senior Stock Manager</div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.2 }}>Rajan P.</div>
+            <div style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.2 }}>Senior Stock Manager</div>
           </div>
         </div>
 
@@ -489,41 +497,28 @@ export function StockTopbar({ title }: StockTopbarProps) {
           <div
             style={{
               position: "absolute", top: "calc(100% + 6px)", right: 0,
-              width: "220px", background: "var(--bg-card)", border: "1px solid var(--border)",
+              width: "240px", background: "var(--bg-card)", border: "1px solid var(--border)",
               borderRadius: 8, boxShadow: "var(--shadow-panel)", zIndex: 100,
               padding: "8px 0",
             }}
           >
-            <div style={{ padding: "8px 14px", borderBottom: "1px solid var(--border-subtle)" }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-primary)" }}>Rajan Perera</div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>EMP#BOS-104</div>
-              <div style={{ fontSize: 10.5, color: "var(--accent-teal)", marginTop: 2 }}>Role: STOCK_MANAGER</div>
+            <div style={{ padding: "10px 16px", borderBottom: "1px solid var(--border-subtle)" }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)" }}>Rajan Perera</div>
+              <div style={{ fontSize: 13, color: "var(--text-muted)" }}>EMP#BOS-104</div>
+              <div style={{ fontSize: 12, color: "var(--accent-teal)", marginTop: 3 }}>STOCK_MANAGER</div>
             </div>
-
-            <Link
-              href="/workspace/stock/reports"
-              onClick={() => setShowUserMenu(false)}
-              style={{
-                display: "block", padding: "8px 14px", fontSize: 12,
-                color: "var(--text-secondary)", textDecoration: "none",
-              }}
-            >
-              📊 Warehouse Reports
-            </Link>
-
-            <div style={{ borderTop: "1px solid var(--border-subtle)", margin: "4px 0" }} />
 
             <button
               onClick={() => {
                 router.push("/login");
               }}
               style={{
-                width: "100%", textAlign: "left", padding: "8px 14px",
+                width: "100%", textAlign: "left", padding: "11px 16px",
                 background: "transparent", border: "none",
-                fontSize: 12, fontWeight: 700, color: "#dc2626", cursor: "pointer",
+                fontSize: 14, fontWeight: 700, color: "#dc2626", cursor: "pointer",
               }}
             >
-              Sign Out Terminal →
+              Sign Out
             </button>
           </div>
         )}

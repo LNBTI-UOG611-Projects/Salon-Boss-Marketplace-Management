@@ -16,6 +16,13 @@ const ThemeContext = createContext<ThemeContextType>({
   setTheme: () => {},
 });
 
+function applyThemeToDocument(theme: Theme) {
+  const root = document.documentElement;
+  root.setAttribute("data-theme", theme);
+  root.classList.toggle("dark", theme === "dark");
+  root.style.colorScheme = theme;
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
 
@@ -23,21 +30,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const saved = localStorage.getItem("bossone-theme") as Theme | null;
     if (saved === "dark" || saved === "light") {
       setThemeState(saved);
-      document.documentElement.setAttribute("data-theme", saved);
+      applyThemeToDocument(saved);
     } else {
-      document.documentElement.setAttribute("data-theme", "light");
+      applyThemeToDocument("light");
     }
   }, []);
 
   const setTheme = (t: Theme) => {
     setThemeState(t);
     localStorage.setItem("bossone-theme", t);
-    document.documentElement.setAttribute("data-theme", t);
+    applyThemeToDocument(t);
   };
 
   const toggleTheme = () => {
-    const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
+    const current = document.documentElement.getAttribute("data-theme");
+    setTheme(current === "dark" ? "light" : "dark");
   };
 
   return (
