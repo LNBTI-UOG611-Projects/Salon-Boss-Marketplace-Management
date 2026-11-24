@@ -107,6 +107,7 @@ export default function StockInventoryPage() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All categories");
   const [showFilters, setShowFilters] = useState(false);
+  const [showCategoryOptions, setShowCategoryOptions] = useState(false);
   const [page, setPage] = useState(1);
 
   const filterTabs = [
@@ -209,7 +210,7 @@ export default function StockInventoryPage() {
 
           <div style={{ display: "flex", gap: 8 }}>
             <Link href={`/workspace/stock/lots?sku=${encodeURIComponent(activeProduct.sku)}`} className="btn btn-navy" style={{ padding: "8px 14px", textDecoration: "none" }}>
-              <span>⚙ Adjust Stock Ledger</span>
+              <span>⚙ Open Stock Ledger</span>
             </Link>
           </div>
         </div>
@@ -283,7 +284,7 @@ export default function StockInventoryPage() {
           {/* Filter and Search Bar */}
           <div style={{
             padding: "12px 18px", borderBottom: "1px solid var(--border)",
-            background: "var(--bg-surface)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
+            background: "var(--bg-surface)", display: "flex", flexDirection: "column", alignItems: "stretch", gap: 10,
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1 }}>
               <div style={{
@@ -321,21 +322,47 @@ export default function StockInventoryPage() {
               </div>
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 8 }}>
               {showFilters && (
-                <select
-                  aria-label="Filter inventory by category"
-                  value={categoryFilter}
-                  onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }}
-                  className="input-base"
-                  style={{ minWidth: 150, padding: "6px 8px" }}
-                >
-                  <option>All categories</option>
-                  {[...new Set(MOCK_PRODUCTS.map((product) => product.category))].map((category) => <option key={category}>{category}</option>)}
-                </select>
+                <div style={{ position: "relative" }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    aria-label="Choose inventory category"
+                    aria-haspopup="listbox"
+                    aria-expanded={showCategoryOptions}
+                    aria-controls="inventory-category-options"
+                    onClick={() => setShowCategoryOptions((open) => !open)}
+                    style={{ minWidth: 185, padding: "6px 10px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, fontFamily: "inherit", fontSize: 12 }}
+                  >
+                    <span>{categoryFilter}</span>
+                    <span aria-hidden="true" style={{ color: "var(--text-muted)" }}>{showCategoryOptions ? "▴" : "▾"}</span>
+                  </button>
+                  {showCategoryOptions && (
+                    <div
+                      id="inventory-category-options"
+                      role="listbox"
+                      aria-label="Inventory categories"
+                      style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, minWidth: "100%", zIndex: 50, padding: 4, background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 8, boxShadow: "var(--shadow-panel)" }}
+                    >
+                      {["All categories", ...new Set(MOCK_PRODUCTS.map((product) => product.category))].map((category) => (
+                        <button
+                          key={category}
+                          type="button"
+                          role="option"
+                          aria-selected={categoryFilter === category}
+                          onClick={() => { setCategoryFilter(category); setPage(1); setShowCategoryOptions(false); }}
+                          style={{ width: "100%", display: "block", textAlign: "left", border: 0, borderRadius: 5, padding: "7px 9px", background: categoryFilter === category ? "var(--bg-card-hover)" : "transparent", color: categoryFilter === category ? "var(--accent-teal)" : "var(--text-secondary)", fontFamily: "inherit", fontSize: 12, lineHeight: 1.35, fontWeight: categoryFilter === category ? 700 : 500, cursor: "pointer" }}
+                        >
+                          {category}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
-              <button className="btn btn-ghost" style={{ padding: "6px 12px" }} onClick={() => setShowFilters((visible) => !visible)} aria-expanded={showFilters}>
-                <span>⚙ Filter</span>
+              <button className="btn btn-ghost" style={{ padding: "6px 12px" }} onClick={() => { setShowFilters((visible) => !visible); setShowCategoryOptions(false); }} aria-expanded={showFilters} aria-controls="inventory-category-options">
+                <span>{showFilters ? "Close Filter" : "Filter by Category"}</span>
               </button>
               <button className="btn btn-ghost" style={{ padding: "6px 12px" }} onClick={exportInventoryCsv}>
                 <span>↓ Export CSV</span>
@@ -566,14 +593,6 @@ export default function StockInventoryPage() {
               </div>
             </div>
 
-            {/* CTA */}
-            <Link
-              href={`/workspace/stock/lots?sku=${encodeURIComponent(activeProduct.sku)}`}
-              className="btn btn-navy"
-              style={{ width: "100%", padding: "10px", justifyContent: "center", textDecoration: "none" }}
-            >
-              Authorise Stock Ledger Adjustment →
-            </Link>
           </div>
         </div>
       </div>
