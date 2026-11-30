@@ -157,6 +157,16 @@ model User {
   packingsTaken         OrderPacking[]         @relation("PackingOfficer")
   warehouseEvidence     WarehouseEvidence[]    @relation("WarehouseEvidenceAuthor")
 
+  // Accountant workspace (cash handovers, adjustments, refund payouts, preferences)
+  cashHandoversGiven    CashHandover[]         @relation("HandoverDeliverer")
+  cashHandoversReceived CashHandover[]         @relation("HandoverReceiver")
+  adjustmentsCreated    FinancialAdjustment[]  @relation("AdjustmentCreator")
+  adjustmentsDecided    FinancialAdjustment[]  @relation("AdjustmentDecider")
+  adjustmentsAgainst    FinancialAdjustment[]  @relation("AdjustmentCustomer")
+  refundPaymentsMade    RefundPayment[]        @relation("RefundPayer")
+  refundPaymentsGot     RefundPayment[]        @relation("RefundCustomer")
+  accountantPreference  AccountantPreference?
+
   @@map("users")
 }
 
@@ -845,6 +855,8 @@ model Order {
   collection           OrderCollection?
   qcInspections        QcInspection[]
   packing              OrderPacking?
+  adjustments          FinancialAdjustment[]
+  refundPayments       RefundPayment[]
 
   @@index([userId, placedAt])
   @@index([status])
@@ -1213,6 +1225,7 @@ model ReturnCase {
   closedBy     User?              @relation("ReturnCloser", fields: [closedById], references: [id], onDelete: SetNull)
   lines        ReturnCaseLine[]
   events       ReturnCaseEvent[]
+  refundPayments RefundPayment[]
 
   @@index([status, createdAt])
   @@index([customerId, createdAt])
@@ -1274,6 +1287,7 @@ model CodCollection {
 
   order       Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   collectedBy User  @relation("CodCollector", fields: [collectedById], references: [id])
+  handoverLine CashHandoverLine?
 
   @@index([orderId])
   @@map("cod_collections")
@@ -2261,4 +2275,140 @@ model BusinessGoal {
 
   @@index([status, deadline])
   @@map("business_goals")
+}
+
+
+// ---------------- Accountant workspace ----------------
+
+/// A deliverer hands collected COD cash to the Accountant. Each COD collection can be handed over
+/// only once (unique codCollectionId on the lines), so cash can never be counted twice.
+/// Handing over is an internal custody transfer: it never changes an order's payment status.
+model CashHandover {
+  id             String   @id @default(uuid()) @db.Uuid
+  /// Shown as HND-00012.
+  number         Int      @unique @default(autoincrement())
+  delivererId    String   @map("deliverer_id") @db.Uuid
+  receivedById   String   @map("received_by_id") @db.Uuid
+  /// Sum of the COD collections in this handover (worked out by the server).
+  expectedAmount Decimal  @map("expected_amount") @db.Decimal(12, 2)
+  /// Cash the Accountant physically counted.
+  countedAmount  Decimal  @map("counted_amount") @db.Decimal(12, 2)
+  /// counted - expected. Negative = shortfall.
+  difference     Decimal  @db.Decimal(12, 2)
+  note           String?
+  /// Finance exception raised automatically when the counted cash differs.
+  exceptionId    String?  @map("exception_id") @db.Uuid
+  handedOverAt   DateTime @default(now()) @map("handed_over_at")
+
+  deliverer  User               @relation("HandoverDeliverer", fields: [delivererId], references: [id])
+  receivedBy User               @relation("HandoverReceiver", fields: [receivedById], references: [id])
+  lines      CashHandoverLine[]
+
+  @@index([delivererId, handedOverAt])
+  @@index([handedOverAt])
+  @@map("cash_handovers")
+}
+
+model CashHandoverLine {
+  id              String  @id @default(uuid()) @db.Uuid
+  handoverId      String  @map("handover_id") @db.Uuid
+  codCollectionId String  @unique @map("cod_collection_id") @db.Uuid
+  amount          Decimal @db.Decimal(12, 2)
+
+  handover      CashHandover  @relation(fields: [handoverId], references: [id], onDelete: Cascade)
+  codCollection CodCollection @relation(fields: [codCollectionId], references: [id])
+
+  @@map("cash_handover_lines")
+}
+
+enum AdjustmentType {
+  DAMAGED_IN_TRANSIT
+  BILLING_CORRECTION
+  TIER_DISCOUNT
+  GATEWAY_FEE
+  PACK_CORRECTION
+  WRITE_OFF
+  OTHER
+}
+
+enum AdjustmentStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+/// A financial correction against an order (ADJ-00012). The original order and invoice are never
+/// edited: an approved adjustment changes what is still owed. Rejected ones are kept for audit.
+model FinancialAdjustment {
+  id             String           @id @default(uuid()) @db.Uuid
+  number         Int              @unique @default(autoincrement())
+  orderId        String           @map("order_id") @db.Uuid
+  customerId     String           @map("customer_id") @db.Uuid
+  type           AdjustmentType
+  originalAmount Decimal          @map("original_amount") @db.Decimal(12, 2)
+  adjustedAmount Decimal          @map("adjusted_amount") @db.Decimal(12, 2)
+  /// adjusted - original. Negative = the customer owes less.
+  difference     Decimal          @db.Decimal(12, 2)
+  reason         String
+  evidenceRef    String?          @map("evidence_ref")
+  status         AdjustmentStatus @default(PENDING_APPROVAL)
+  createdById    String           @map("created_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at")
+  decidedById    String?          @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?        @map("decided_at")
+  decisionNote   String?          @map("decision_note")
+
+  order     Order @relation(fields: [orderId], references: [id])
+  customer  User  @relation("AdjustmentCustomer", fields: [customerId], references: [id])
+  createdBy User  @relation("AdjustmentCreator", fields: [createdById], references: [id])
+  decidedBy User? @relation("AdjustmentDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([orderId])
+  @@map("financial_adjustments")
+}
+
+enum RefundMethod {
+  BANK_TRANSFER
+  CASH
+  CARD_REVERSAL
+}
+
+/// Money paid back to a customer (RF-00012), usually for a return the Accountant decided as REFUND.
+/// It records the payout and its reference; it never edits the order or the invoice.
+model RefundPayment {
+  id           String       @id @default(uuid()) @db.Uuid
+  number       Int          @unique @default(autoincrement())
+  orderId      String       @map("order_id") @db.Uuid
+  customerId   String       @map("customer_id") @db.Uuid
+  returnCaseId String?      @map("return_case_id") @db.Uuid
+  amount       Decimal      @db.Decimal(12, 2)
+  method       RefundMethod
+  reference    String
+  note         String?
+  paidById     String       @map("paid_by_id") @db.Uuid
+  paidAt       DateTime     @default(now()) @map("paid_at")
+
+  order      Order       @relation(fields: [orderId], references: [id])
+  customer   User        @relation("RefundCustomer", fields: [customerId], references: [id])
+  returnCase ReturnCase? @relation(fields: [returnCaseId], references: [id], onDelete: SetNull)
+  paidBy     User        @relation("RefundPayer", fields: [paidById], references: [id])
+
+  @@index([paidAt])
+  @@index([orderId])
+  @@map("refund_payments")
+}
+
+/// The Accountant's own workspace settings (job title, phone, default period, page size).
+model AccountantPreference {
+  userId        String   @id @map("user_id") @db.Uuid
+  jobTitle      String?  @map("job_title")
+  phone         String?
+  defaultPeriod String   @default("LAST_30") @map("default_period")
+  pageSize      Int      @default(20) @map("page_size")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("accountant_preferences")
 }
