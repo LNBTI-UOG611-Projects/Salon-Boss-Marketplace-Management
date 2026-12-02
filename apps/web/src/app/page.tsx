@@ -1,6 +1,12 @@
 import Link from 'next/link';
+import { getCatalogue } from '@/lib/catalogue';
+import { ProductGrid } from '@/components/catalogue/product-grid';
 
-export default function GuestHomePage() {
+export const dynamic = 'force-dynamic';
+
+export default async function GuestHomePage() {
+  const products = await getCatalogue().catch(() => null);
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b bg-white">
@@ -31,10 +37,14 @@ export default function GuestHomePage() {
 
       <section className="mx-auto max-w-7xl px-5 pb-12">
         <h2 className="text-2xl font-bold">Product catalogue</h2>
-        <div className="mt-5 rounded-xl border border-slate-200 bg-white p-8 text-center">
-          <p className="text-slate-500">
-            Product catalogue is not yet available.
-          </p>
+        <div className="mt-5">
+          {products === null ? (
+            <p className="rounded-xl border bg-white p-8 text-center text-slate-500">
+              Catalogue temporarily unavailable. Please try again later.
+            </p>
+          ) : (
+            <ProductGrid products={products} />
+          )}
         </div>
       </section>
     </main>
