@@ -36,7 +36,8 @@ export class CatalogueService {
   async brands() {
     return this.prisma.brand.findMany({
       where: { products: { some: VISIBLE } },
-      select: { id: true, name: true, slug:      select: { id: true, name: true, s,
+      select: { id: true, name: true, slug: true },
+      orderBy: { name: 'asc' },
     });
   }
 
