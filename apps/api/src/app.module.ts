@@ -6,9 +6,11 @@ import { AuthModule } from './auth/auth.module';
 import { PermissionsGuard } from './auth/permissions.guard';
 import { StorageModule } from './common/storage/storage.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { LoyaltyModule } from './loyalty/loyalty.module';
 
 @Module({
-  imports: [PrismaModule, AuditModule, StorageModule, AuthModule],
+  imports: [PrismaModule, AuditModule, StorageModule, AuthModule, NotificationsModule, LoyaltyModule],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },

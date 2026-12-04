@@ -7,3 +7,5 @@ export * from './orders';
 export * from './returns';
 export * from './owner-insights';
 export * from './accountant';
+export * from './notifications';
+export * from './loyalty';
