@@ -44,14 +44,24 @@ export class SupabaseJwtService {
           );
         }
         const { payload } = await jwtVerify(token, this.hsSecret, options);
-        return payload as unknown as SupabaseClaims;
+        return this.requireIdentityClaims(payload) as unknown as SupabaseClaims;
       }
       const { payload } = await jwtVerify(token, this.jwks, options);
-      return payload as unknown as SupabaseClaims;
+      return this.requireIdentityClaims(payload) as unknown as SupabaseClaims;
     } catch (err) {
       if (err instanceof UnauthorizedException) throw err;
       this.logger.debug(`Token rejected: ${(err as Error).message}`);
       throw new UnauthorizedException('Invalid or expired access token');
     }
+  }
+
+  private requireIdentityClaims(payload: Record<string, unknown>): Record<string, unknown> {
+    if (typeof payload.sub !== 'string' || payload.sub.trim().length === 0) {
+      throw new UnauthorizedException('Access token is missing a valid subject');
+    }
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
+      throw new UnauthorizedException('Access token is missing a valid expiration');
+    }
+    return payload;
   }
 }

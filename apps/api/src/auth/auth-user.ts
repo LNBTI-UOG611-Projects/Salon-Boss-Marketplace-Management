@@ -13,6 +13,7 @@ export interface AuthUser {
 /** The verified Supabase access-token claims we rely on. */
 export interface SupabaseClaims {
   sub: string;
+  exp?: number;
   email?: string;
   phone?: string;
   role?: string;

@@ -12,7 +12,7 @@ type UserWithRoles = Prisma.UserGetPayload<{ include: typeof withRoles }>;
  *
  * Rules (security review item "staff sign-in"):
  * 1. Known Supabase account -> that user.
- * 2. Unknown account whose email matches a staff record the Owner/Admin created -> link and continue.
+ * 2. Unknown identities matching an application account -> reject; provisioning links staff explicitly.
  * 3. Unknown account that signed in with Google -> REJECTED. Google sign-in is for authorized staff only.
  * 4. Unknown account that signed up with email/phone -> new CUSTOMER.
  */
@@ -48,17 +48,17 @@ export class UsersService {
   private async linkOrCreate(claims: SupabaseClaims): Promise<UserWithRoles> {
     const email = claims.email?.toLowerCase() || null;
 
-    if (email) {
-      const staff = await this.prisma.user.findFirst({
-        where: { email: { equals: email, mode: 'insensitive' }, authUserId: null },
-        include: withRoles,
+    const matchingAccounts = [
+      ...(email ? [{ email: { equals: email, mode: 'insensitive' as const } }] : []),
+      ...(claims.phone ? [{ phone: claims.phone }] : []),
+    ];
+    if (matchingAccounts.length) {
+      const account = await this.prisma.user.findFirst({
+        where: { OR: matchingAccounts },
+        select: { id: true },
       });
-      if (staff) {
-        return this.prisma.user.update({
-          where: { id: staff.id },
-          data: { authUserId: claims.sub },
-          include: withRoles,
-        });
+      if (account) {
+        throw new ForbiddenException('This account must be explicitly provisioned by an administrator before sign-in.');
       }
     }
 

@@ -51,13 +51,13 @@ export function AuthShell({
         </div>
       </aside>
 
-      <div className="step-panel rounded-[24px] border border-border bg-surface-container-lowest p-6 shadow-[0_24px_60px_-34px_rgb(15_32_66/0.45)] md:p-10">
+      <div className="step-panel mx-auto w-full min-w-0 max-w-[560px] justify-self-center rounded-[24px] border border-border bg-surface-container-lowest p-6 shadow-[0_24px_60px_-34px_rgb(15_32_66/0.45)] md:p-10 lg:justify-self-auto">
         <div className="flex items-center justify-between gap-3">
           <Logo className="h-14 w-auto" />
           <span className="rounded-full bg-brand-blue-soft px-3 py-1 text-label-sm uppercase tracking-[0.08em] text-brand-blue">{t('common.wholesaleB2b')}</span>
         </div>
         {badge && <div className="mt-5">{badge}</div>}
-        <h1 className="mt-4 font-display text-[30px] font-bold leading-tight text-on-surface">{title}</h1>
+        <h1 className="mt-4 font-display text-[clamp(26px,5vw,30px)] font-bold leading-tight text-on-surface">{title}</h1>
         {subtitle && <p className="mt-2 text-body-lg text-on-surface-variant">{subtitle}</p>}
         <div className="mt-6">{children}</div>
       </div>

@@ -246,7 +246,7 @@ const SOLID_WHEN_FILLED = new Set(['favorite', 'star', 'bolt']);
 
 export const ICON_NAMES = Object.keys(GLYPHS);
 
-export function Icon({ name, className = '', filled = false }: { name: string; className?: string; filled?: boolean }) {
+export function Icon({ name, className = '', filled = false }: { name: string; className?: string; filled?: boolean; 'aria-hidden'?: boolean | 'true' | 'false' }) {
   const key = ALIASES[name] ?? name;
   const g = GLYPHS[key] ?? GLYPHS.sparkle;
   return (

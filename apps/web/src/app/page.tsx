@@ -1,52 +1,37 @@
-import Link from 'next/link';
-import { getCatalogue } from '@/lib/catalogue';
-import { ProductGrid } from '@/components/catalogue/product-grid';
+import type { HomeDto, PublicBannerDto } from '@bossone/shared';
+import { cookies } from 'next/headers';
+import { PublishedBanners } from '@/components/published-content';
+import { HomeSwitch } from '@/components/views/home-switch';
+import { HomeView } from '@/components/views/home-view';
+import { LoadError } from '@/components/views/page-states';
+import { serverGet } from '@/lib/server-api';
 
 export const dynamic = 'force-dynamic';
 
-export default async function GuestHomePage() {
-  const products = await getCatalogue().catch(() => null);
+/** Supabase keeps the sign-in in a cookie named sb-<project>-auth-token (sometimes split into .0, .1). */
+async function hasSessionCookie(): Promise<boolean> {
+  const jar = await cookies();
+  return jar.getAll().some((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name));
+}
 
+export default async function HomePage() {
+  const hasSession = await hasSessionCookie();
+  let data: HomeDto;
+  try {
+    data = await serverGet<HomeDto>('/catalogue/home');
+  } catch (e) {
+    return <LoadError message={(e as Error).message} />;
+  }
+  // Banners the Owner approved and published. Optional: the home page works without them.
+  const banners = await serverGet<PublicBannerDto[]>('/catalogue/banners').catch(() => []);
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b bg-white">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4">
-          <Link href="/" className="text-xl font-bold text-blue-950">
-            BOSSONE.LK
-          </Link>
-          <Link
-            href="/login"
-            className="rounded-lg bg-blue-950 px-5 py-2.5 text-sm font-semibold text-white"
-          >
-            Sign in
-          </Link>
-        </nav>
-      </header>
-
-      <section className="mx-auto max-w-7xl px-5 py-12">
-        <p className="text-sm font-semibold uppercase tracking-widest text-blue-700">
-          Professional Salon Marketplace
-        </p>
-        <h1 className="mt-3 text-3xl font-bold md:text-5xl">
-          Discover professional hair products
-        </h1>
-        <p className="mt-4 max-w-xl text-slate-600">
-          Explore salon essentials, professional brands and wholesale products.
-        </p>
-      </section>
-
-      <section className="mx-auto max-w-7xl px-5 pb-12">
-        <h2 className="text-2xl font-bold">Product catalogue</h2>
-        <div className="mt-5">
-          {products === null ? (
-            <p className="rounded-xl border bg-white p-8 text-center text-slate-500">
-              Catalogue temporarily unavailable. Please try again later.
-            </p>
-          ) : (
-            <ProductGrid products={products} />
-          )}
-        </div>
-      </section>
-    </main>
+    <>
+      {/* Published campaign banners are integrated into the guest hero. Signed-in
+          workspaces keep the existing compact banner placement. */}
+      {hasSession && <PublishedBanners banners={banners} />}
+      <HomeSwitch hasSession={hasSession}>
+        <HomeView data={data} showHero={hasSession} guestBanners={hasSession ? [] : banners} />
+      </HomeSwitch>
+    </>
   );
 }

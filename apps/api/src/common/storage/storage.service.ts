@@ -24,6 +24,8 @@ export class StorageService {
 
   /** URL of a file in a PUBLIC bucket (no signing, cacheable). */
   publicUrl(bucket: string, path: string): string {
+    // Campus demo images are served by Next.js from public/ and do not need Storage.
+    if (path.startsWith('/storefront/')) return path;
     const encoded = path.split('/').map(encodeURIComponent).join('/');
     return `${loadEnv().SUPABASE_URL}/storage/v1/object/public/${bucket}/${encoded}`;
   }

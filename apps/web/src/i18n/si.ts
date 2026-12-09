@@ -12,6 +12,14 @@ type DeepPartial<T> = { [K in keyof T]?: T[K] extends string ? string : DeepPart
  * Please have a native speaker on the team review the wording before launch.
  */
 export const si: DeepPartial<Messages> = {
+  a11y: {
+    skipToContent: 'ප්‍රධාන අන්තර්ගතයට යන්න',
+  },
+  noAccess: {
+    title: 'මෙම ගිණුම සඳහා වෙබ් වැඩබිමක් නොමැත',
+    body: 'ොබගේ තාක්ෂණය BOSSONE භාරගත යෙදුම් වැඩසටහන කරයි. වෙබ් යෙදුමෙහි එය සඳහා වැඩබිමක් නොමැත.',
+    toStore: 'සාමාන්ය සාප්පුවට',
+  },
   common: {
     wholesaleB2b: 'තොග B2B',
     loading: 'පූරණය වෙමින්…',
@@ -46,6 +54,10 @@ export const si: DeepPartial<Messages> = {
     loadingShort: 'පූරණය වෙමින්…',
   },
   nav: {
+    recommendedProducts: 'නිර්දේශිත නිෂ්පාදන',
+    recentSearches: 'මෑත සෙවුම්',
+    serviceWorkspace: 'සේවා වැඩබිම',
+    accountantWorkspace: 'මූල්‍ය වැඩබිම',
     myPicks: 'මගේ තේරීම්',
     shopAll: 'සියල්ල මිලදී ගන්න',
     myOrders: 'මගේ ඇණවුම්',
@@ -166,7 +178,14 @@ export const si: DeepPartial<Messages> = {
     how3Body: '“පැකට්ටුවක මිල” ලෙස සඳහන් නොකළහොත් මිල ඒකකයකටයි. පැකට් නිෂ්පාදනවල ඇතුළත ඒකක ගණන පෙන්වයි.',
     how4Title: 'ඔබගේ සැලෝනයටම',
     how4Body: 'ඔබගේ සැලෝන් ගිණුම සඳහා බදු ඉන්වොයිසි සමඟ දිවයින පුරා බෙදාහැරීම.',
-  },
+  
+pauseSlides: 'කැරොසලය නවත්වන්න',
+resumeSlides: 'කැරොසලය ධාවනය කරන්න',
+createAccount: 'ගිණුමක් සාදන්න',
+discoveryTitle: 'සැලෝන් සඳහා අත්‍යවශ්‍ය දෑ සොයන්න',
+carouselProgress: 'නිෂ්පාදන කැරොසලයේ ප්‍රගතිය',
+carouselPage: 'කණ්ඩායම {current} / {total}',
+},
   mEntry: {
     subtitle: 'ශ්‍රී ලංකාවේ සැලෝන් හා ස්පා වෘත්තිකයින් සඳහා තොග ජාලය — සෘජු ආනයනකරු මිල, එකම තැනක.',
     deliveryTitle: 'දිවයින පුරා',
@@ -664,7 +683,9 @@ export const si: DeepPartial<Messages> = {
     chainSub: 'SVAT ඉන්වොයිසි',
     chainTitle: 'ශාඛා කිහිපයකට හෝ මාසිකව ඇණවුම් කරනවාද?',
     chainBody: 'ස්ථාවර මාසික ඇණවුම් හෝ ශ්‍රී ලංකාව පුරා ශාඛා කිහිපයකට බෙදාහැරීම සඳහා, ගිවිසුම් මිල ගැන අපගේ ගිණුම් කණ්ඩායම සමඟ කතා කරන්න.',
-  },
+  
+filters: 'පෙරහන්',
+},
   cart: {
     title: 'ඔබගේ කරත්තය',
     subtitle: 'ගෙවීමට පෙර එක් එක් අවම ඇණවුම (MOQ) සහ ප්‍රමාණ මිල පරීක්ෂා කරන්න.',
@@ -834,7 +855,9 @@ export const si: DeepPartial<Messages> = {
       PAID: 'ගෙවා ඇත',
       FAILED: 'ගෙවීම අසාර්ථකයි',
       REFUNDED: 'මුදල් ආපසු දුන්නා',
-    },
+    
+UNPAID: 'නොගෙවූ',
+},
     deliveringTo: 'බෙදාහරින්නේ',
     addressLocked: 'මෙම ඇණවුමට ලිපිනය ස්ථිරයි',
     recipient: 'සැලෝනය සහ ලබන්නා',
@@ -927,7 +950,28 @@ export const si: DeepPartial<Messages> = {
     bannerTitle: 'ශාඛා කිහිපයකට ඇණවුම් කරනවාද?',
     bannerText: 'විශාල ප්‍රමාණ, මාසික නැවත තොග සහ අප තවම ලැයිස්තුගත නොකළ වෙළඳ නාම සඳහා අපගේ කණ්ඩායම උදව් කරයි.',
     bannerCta: 'අපගේ කණ්ඩායම සමඟ කතා කරන්න',
-  },
+  
+searchPh: 'සැලෝන් නිෂ්පාදන, SKU, වර්ණ සොයන්න…',
+yourShopping: 'ඔබගේ සැලෝන් සාප්පු',
+tailored: 'ඔබගේ සාප්පු පැතිකඩ අනුව {place} හි ඔබගේ සැලෝනය සඳහා සකසා ඇත.',
+tailoredGeneral: 'ඔබගේ සාප්පු පැතිකඩ අනුව සකසා ඇත.',
+activeItems: 'නිෂ්පාදන {count} · {place}',
+track: 'නිරීක්ෂණය',
+regularShort: 'මගේ නිතර ගන්නා නිෂ්පාදන',
+savedCount: 'සුරැකි {count}',
+viewAll: 'සියල්ල බලන්න',
+curated: 'ඔබගේ පැතිකඩට තෝරාගත්',
+matched: 'ඔබගේ රුචිකත්වවලට ගැළපේ',
+preferred: 'ඔබ කැමති වෙළඳ නාම',
+preferredText: 'බලයලත් ශ්\u200dරී ලංකා ආනයන',
+verified: 'තහවුරුයි',
+manage: 'කළමනාකරණය',
+moreEyebrow: 'තවත් ගවේෂණය',
+moreTitle: 'වෙනත් නිෂ්පාදන සොයනවාද?',
+fullCatalogue: 'සම්පූර්ණ නාමාවලිය',
+wholesale: 'තොග මිල',
+addNamed: '{name} කරත්තයට එක් කරන්න',
+},
   help: {
     stripTitle: 'නිෂ්පාදන හෝ තොග ඇණවුම් සඳහා සහාය අවශ්‍යද?',
     stripText: 'අපගේ කණ්ඩායම අමතන්න හෝ ඊමේල් කරන්න, තෝරා ගැනීමට අපි උදව් කරමු.',
@@ -974,7 +1018,9 @@ export const si: DeepPartial<Messages> = {
     stillText: 'අපගේ සහාය කණ්ඩායම සමඟ කතා කරන්න. අපි සතුටින් උදව් කරන්නෙමු.',
     orderHint: 'ඇණවුමක් සඳහා උදව් අවශ්‍යද? ඇණවුම විවෘත කර තෝරන්න',
     contactSupport: 'සහාය අමතන්න',
-  },
+  
+loadFailed: 'උදව් ලිපි පූරණය කළ නොහැකි විය. ඔබගේ සම්බන්ධතාවය පරීක්ෂා කර නැවත උත්සාහ කරන්න.',
+},
   shop: {
     yourCart: 'ඔබගේ කරත්තය',
     itemsCount: 'අයිතම {count}',
@@ -1249,7 +1295,12 @@ export const si: DeepPartial<Messages> = {
     evResolved: 'මෙම සංවාදය විසඳූ ලෙස සලකුණු කළා',
     evReopened: 'සංවාදය නැවත විවෘත කළා',
     evOrderStatus: 'ඇණවුම් යාවත්කාලීනය: {status}',
-  },
+  
+typeMessage: 'පණිවිඩයක් ලියන්න…',
+newMessages: 'නව පණිවිඩ {count} · අලුත්ම වෙත යන්න',
+messageHistory: 'සංවාද පණිවිඩ',
+filterConversations: 'සංවාද පෙරහන් කරන්න',
+},
   accountNav: {
     label: 'ගිණුම් කොටස්',
     profile: 'මගේ පැතිකඩ',
@@ -1348,7 +1399,12 @@ export const si: DeepPartial<Messages> = {
     discardText: 'මෙම පැනලයේ ඔබ කළ වෙනස්කම් නැති වේ.',
     keepEditing: 'දිගටම සංස්කරණය',
     discard: 'ඉවත දමන්න',
-  },
+  
+identityNotSubmitted: 'ඉදිරිපත් කර නැත',
+identityPending: 'සමාලෝචනය වෙමින්',
+identityClarification: 'ක්‍රියාමාර්ග අවශ්‍යයි',
+identityRejected: 'ප්‍රතික්ෂේප කර ඇත',
+},
   prefs: {
     back: 'මගේ පැතිකඩට ආපසු',
     title: 'මගේ සාප්පු මනාප',
@@ -1678,13 +1734,23 @@ export const si: DeepPartial<Messages> = {
       RETURN_REQUESTED: { title: 'ආපසු හැරවීමේ ඉල්ලීම ලැබුණා', body: 'ඇණවුම {order} සඳහා ඔබගේ ඉල්ලීම ({outcome}) ලැබුණා. අපගේ ගිණුම් කණ්ඩායම එය සමාලෝචනය කරයි.' },
       RETURN_DECIDED: { title: 'ආපසු හැරවීමේ ඉල්ලීම සමාලෝචනය කළා', body: 'ඇණවුම {order} සඳහා අපගේ කණ්ඩායම {outcome} ලෙස තීරණය කළා. {reason}' },
       RETURN_COMPLETED: { title: 'ආපසු හැරවීම සම්පූර්ණ කළා', body: 'ඇණවුම {order} සඳහා ප්‍රතිඵලය ක්‍රියාත්මක කර ඇත. {reason}' },
-    },
+    
+CANCEL_APPROVED: { title: 'අවලංගු කිරීම අනුමත කළා', body: 'ඇණවුම {order} අවලංගු කිරීමේ ඔබගේ ඉල්ලීම අනුමත කළා. {reason}' },
+CANCEL_REJECTED: { title: 'අවලංගු කිරීම අනුමත නොකළා', body: 'අපට ඇණවුම {order} අවලංගු කළ නොහැකි විය. {reason}' },
+DELIVERY_ARRIVED: { title: 'ඔබගේ බෙදාහැරීම පැමිණ ඇත', body: 'රියදුරු ඇණවුම {order} සමඟ ඔබගේ සැලෝනයට පැමිණ ඇත. භාරගැනීමට පෙර භාණ්ඩ පරීක්ෂා කරන්න.' },
+COD_PARTLY_COLLECTED: { title: 'කොටස් ගෙවීමක් ලැබුණා', body: 'ඇණවුම {order} සඳහා මුදල් ගෙවීමෙන් කොටසක් ලැබුණා. ඉතිරි මුදල තවමත් ගෙවිය යුතුය.' },
+CREDIT_NOTE_ISSUED: { title: 'ණය සටහනක් නිකුත් කළා', body: 'ඇණවුම {order} සඳහා {amount} ක ණය සටහන {creditNote} නිකුත් කළා.' },
+LOYALTY_POINTS_EARNED: { title: 'ලෝයල්ටි ලකුණු ලැබුණා', body: 'ඇණවුම {order} සඳහා ඔබට ලකුණු {points} ක් ලැබුණා.' },
+},
     prefsTitle: 'ඔබට දැනුම් දිය යුතු දේ තෝරන්න',
     prefsText: 'ඔබට අවශ්‍ය නැති දැනුම්දීම් වර්ග නවත්වන්න. ඔබේ ඇණවුම් කළමනාකරණයට අවශ්‍ය නිසා ඇණවුම් සහ ගෙවීම් දැනුම්දීම් සැමවිටම ක්‍රියාත්මකයි.',
     required: 'සැමවිටම ක්‍රියාත්මක',
     prefsNote: 'මෙම සැකසුම් දැනුම්දීම් මධ්‍යස්ථානය සහ සීනුව පාලනය කරයි. ඔබේ ඇණවුම් සහ ගෙවීම් පණිවිඩ එක් එක් ඇණවුම් පිටුවේ තවදුරටත් පෙන්වයි.',
     prefsSaved: 'දැනුම්දීම් මනාප සුරැකිණි',
-  },
+  
+actLoyalty: 'ත්‍යාග බලන්න',
+actDocuments: 'ලේඛන බලන්න',
+},
   invoices: {
     title: 'ඉන්වොයිසි සහ මිලදී ගැනීමේ ලේඛන',
     subtitle: 'ඔබේ සැලුනයේ තොග ඇණවුම්වල ඉන්වොයිසි සහ ගෙවීම් රිසිට්පත් බලන්න සහ බාගන්න.',
@@ -1772,7 +1838,23 @@ export const si: DeepPartial<Messages> = {
     creditEmpty: 'ණය සටහන් නැත',
     creditEmptyText: 'අපගේ ගිණුම් කණ්ඩායම ඇණවුමක කොටසක් ණයට බැර කළ විට (උදා: හානි වාර්තාවකින් පසු) ණය සටහන මෙහි පෙන්වයි.',
     creditTotal: 'මුළු බැර කළ මුදල: {amount}',
-  },
+  
+mobileTitle: 'ඉන්වොයිසි සහ ලේඛන',
+documentType: 'ලේඛන වර්ගය',
+mobileInvoices: 'ඉන්වොයිසි',
+mobileReceipts: 'ගෙවීම් රිසිට්පත්',
+mobileCreditNotes: 'ණය සටහන්',
+filtersDone: 'හරි',
+docTitleReceipt: 'ගෙවීම් රිසිට්පත',
+creditNoteNumber: 'ණය සටහන් අංකය',
+creditReason: 'හේතුව',
+creditAmount: 'ණය මුදල',
+share: 'ලේඛනය බෙදාගන්න',
+dragToClose: 'ලේඛනය වැසීමට පහළට අදින්න',
+documentContent: 'ලේඛනයේ අන්තර්ගතය',
+documentReady: 'ලේඛනය පූරණය විය',
+lineItems: 'ඉන්වොයිස් අයිතම; සියලු තීරු බැලීමට තිරස්ව අනුචලනය කරන්න',
+},
   loyalty: {
     title: 'මගේ පක්ෂපාතීත්වය සහ ත්‍යාග',
     subtitle: 'ඔබේ සැලුනය වර්ධනය කර BOSSONE.LK සමඟ නව ප්‍රතිලාභ ලබාගන්න.',
@@ -1865,7 +1947,13 @@ export const si: DeepPartial<Messages> = {
     kind: { EARNED: 'ලකුණු ලැබුණි', REVERSED: 'ලකුණු ආපසු ගත්තා', ADJUSTED: 'ගැලපීම' },
     ctaTitleAny: 'ඔබේ සැලුනයේ තොග පවත්වා ගන්න',
     ctaTextAny: 'තොග මිලට වෘත්තීය නිෂ්පාදන බලන්න.',
-  },
+  
+qualifyingPurchases: 'සුදුසුකම් ලබන මිලදී ගැනීම්',
+noQualifyingPurchases: 'තවම ලකුණු සඳහා සුදුසුකම් ලබන, බෙදාහැරි සහ ගෙවූ ඇණවුම් නැත.',
+qualifyingOrdersLoadFailed: 'සුදුසුකම් ලබන මිලදී ගැනීම් පූරණය කළ නොහැකි විය.',
+qualifyingRule: 'ලකුණු සඳහා සුදුසුකම් ලබන්නේ ගෙවීම තහවුරු කළ, බෙදාහැරි ඇණවුම් පමණි.',
+items: 'අයිතම',
+},
   ret: {
     title: 'ආපසු හැරවීම සහ ප්‍රතිඵල ඉල්ලීම',
     intro: 'ඔබගේ බෙදාහැරීම් වාර්තාවේ ගැටලු සහිත ඒකක {units} ක් සටහන් වී ඇත. ඔබ කැමති ප්‍රතිඵලය කුමක්දැයි කියන්න, අපගේ ගිණුම් කණ්ඩායම ඊළඟට කුමක් කළ යුතුද යන්න තීරණය කරයි.',
@@ -2036,5 +2124,18 @@ export const si: DeepPartial<Messages> = {
     brands: 'වෙළඳ නාම',
     help: 'උදව්',
     signIn: 'පුරනය',
+  },
+
+accountHub: {
+    navLabel: 'ගිණුම් කෙටිමං',
+    shopping: 'සාප්පු සවාරි',
+    personalBusiness: 'පුද්ගලික සහ ව්‍යාපාරික',
+    preferences: 'මනාප සහ සැකසුම්',
+    documentsCommunication: 'ලේඛන සහ සන්නිවේදනය',
+    security: 'ආරක්ෂාව සහ මනාප',
+    profileContact: 'පුද්ගලික තොරතුරු සහ සම්බන්ධතා',
+    notificationPreferences: 'දැනුම්දීම් මනාප',
+    language: 'කැමති භාෂාව',
+    appearance: 'පෙනුම',
   },
 };

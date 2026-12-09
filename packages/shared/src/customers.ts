@@ -1,3 +1,4 @@
+import type { LocationSource } from './location';
 /** Must match the `VerificationStatus` enum in apps/api/prisma/schema.prisma. */
 export const VERIFICATION_STATUSES = [
   'NOT_SUBMITTED',
@@ -203,6 +204,10 @@ export interface SalonDto {
   postalCode: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** How the branch pin was obtained. Null when there is no pin. */
+  locationSource: LocationSource | null;
+  /** Set when BOSSONE staff confirmed the branch pin on the ground. */
+  locationVerifiedAt: string | null;
   liftGateRequired: boolean;
   groundFloorBay: boolean;
   forkliftAccess: boolean;
@@ -229,8 +234,16 @@ export interface AddressDto {
   district: string;
   province: string;
   postalCode: string | null;
+  /** ISO 3166-1 alpha-2. 'LK' for every address today. */
+  countryCode: string;
+  /** One-line address exactly as the customer confirmed it, when they gave one. */
+  formattedAddress: string | null;
+  /** Opaque reference for a future Places lookup. Never shown to the customer. */
+  googlePlaceId: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** How the pin was obtained. Null when there is no pin. */
+  locationSource: LocationSource | null;
   driverNotes: string | null;
   isDefault: boolean;
 }

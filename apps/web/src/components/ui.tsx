@@ -6,7 +6,7 @@
  */
 import { VERIFICATION_STATUS_LABELS, type VerificationStatus } from '@bossone/shared';
 import Link from 'next/link';
-import { forwardRef, useId } from 'react';
+import { forwardRef, useId, useRef } from 'react';
 import { Icon } from './icons';
 import { Portal, useOverlay } from './overlay';
 
@@ -229,13 +229,14 @@ export function EmptyState({ icon, title, children }: { icon: string; title: str
  */
 export function Modal({ open, title, children, onClose, wide = false }: { open: boolean; title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
   const titleId = useId();
-  useOverlay(open, onClose);
+  const panel = useRef<HTMLDivElement>(null);
+  useOverlay(open, onClose, { focus: panel });
   if (!open) return null;
   return (
     <Portal>
       <div className="fixed inset-0 z-[90] flex items-end justify-center p-3 sm:items-center sm:p-4">
         <button type="button" tabIndex={-1} aria-hidden className="overlay-in scrim absolute inset-0 cursor-default" onClick={onClose} />
-        <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={`modal-in modal-card relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-surface-container-lowest p-6 shadow-2xl ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
+        <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`modal-in modal-card relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-surface-container-lowest p-6 shadow-2xl ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
           <button
             type="button"
             onClick={onClose}
