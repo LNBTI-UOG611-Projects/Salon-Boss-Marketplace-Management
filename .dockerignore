@@ -1,0 +1,16 @@
+.git
+.github
+.next
+node_modules
+**/node_modules
+dist
+**/dist
+build
+coverage
+*.log
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
