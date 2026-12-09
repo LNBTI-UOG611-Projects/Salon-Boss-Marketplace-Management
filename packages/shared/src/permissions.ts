@@ -86,6 +86,8 @@ export const PERMISSIONS = [
   'exceptions.decide',
   // Accountant: prepare and submit the daily financial closing
   'finance.close',
+  // Accountant: record financial adjustments against orders and approve or reject them
+  'adjustments.manage',
   // Create, assign, change and close staff and team goals
   'goals.manage',
   // See one's own assigned goals (every staff role)
@@ -154,6 +156,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'returns.decide',
     'orders.internal_notes',
     'finance.close',
+    'adjustments.manage',
     'expenses.manage',
     'exceptions.raise',
     'deliverers.report',
