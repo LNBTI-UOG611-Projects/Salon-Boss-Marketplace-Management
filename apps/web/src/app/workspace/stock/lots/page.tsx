@@ -23,8 +23,10 @@ export default function StockLotsAdjustmentPage() {
   const [authNote, setAuthNote] = useState("Dock discrepancy resolved after recounting Rack A-12 lower shelf.");
   const [historyFilter, setHistoryFilter] = useState<"all" | "increases" | "decreases">("all");
   const [showSuccessToast, setShowSuccessToast] = useState(false);
+  const [physicalStock, setPhysicalStock] = useState<number>(product.physical);
+  const [demoHistory, setDemoHistory] = useState<Array<{ date: string; shift: string; type: string; delta: string; deltaColor: string; physicalBefore: number; physicalAfter: number; reason: string }>>([]);
 
-  const initialPhysical = product.physical;
+  const initialPhysical = physicalStock;
   const reserved = product.reserved;
   const damaged = product.damaged;
   const quarantined = product.quarantined;
@@ -42,13 +44,21 @@ export default function StockLotsAdjustmentPage() {
 
   const handleApplyAdjustment = (e: React.FormEvent) => {
     e.preventDefault();
+    if (adjustUnits <= 0 || !reasonCode) return;
+    if (adjustType === "decrease" && adjustUnits > currentAvailable) {
+      window.alert(`This demo cannot reduce by ${adjustUnits} units; only ${currentAvailable} units are available to sell.`);
+      return;
+    }
+    setDemoHistory((entries) => [{ date: "Just now", shift: "Local demo · Not synced", type: reasonCode, delta: `${adjustType === "increase" ? "+" : "-"}${adjustUnits} Units`, deltaColor: adjustType === "increase" ? "var(--status-green)" : "var(--status-red)", physicalBefore: initialPhysical, physicalAfter: projectedPhysical, reason: authNote || "No note added" }, ...entries]);
+    setPhysicalStock(projectedPhysical);
+    localStorage.setItem(`bossone-stock-ledger-${selectedSku}`, JSON.stringify({ physical: projectedPhysical, reasonCode, authNote, delta: adjustType === "increase" ? adjustUnits : -adjustUnits }));
     setShowSuccessToast(true);
     setTimeout(() => {
       setShowSuccessToast(false);
     }, 4000);
   };
 
-  const historyEntries = selectedSku === "ARG-OIL-100" ? [
+  const historyEntries = [...demoHistory, ...(selectedSku === "ARG-OIL-100" ? [
     {
       date: "Today, 09:15 AM", shift: "Shift A · Rec#ADJ-4409",
       type: "Cycle Count Reconciliation", delta: "+48 Units (+2 Pk)",
@@ -79,7 +89,7 @@ export default function StockLotsAdjustmentPage() {
       deltaColor: "var(--status-red)", physicalBefore: 180, physicalAfter: 156,
       reason: "Consignor recall claim #CLM-89",
     },
-  ] : [];
+  ] : [])];
   const visibleHistory = historyEntries.filter((entry) => historyFilter === "all"
     || (historyFilter === "increases" ? entry.delta.startsWith("+") : entry.delta.startsWith("-")));
 
@@ -141,7 +151,7 @@ export default function StockLotsAdjustmentPage() {
           display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: 700,
         }}>
           <span>✓</span>
-          <span>Demo preview: {adjustType === "increase" ? "+" : "-"}{adjustUnits} units. No stock changes have been saved.</span>
+          <span>Demo adjustment applied on this page: {adjustType === "increase" ? "+" : "-"}{adjustUnits} units. Browser only; not saved to Supabase.</span>
         </div>
       )}
 

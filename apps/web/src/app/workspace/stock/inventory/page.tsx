@@ -126,7 +126,7 @@ export default function StockInventoryPage() {
     const matchesPackTier = packTier === "retail"
       ? product.ratio.startsWith("12")
       : packTier === "bulk"
-        ? !product.ratio.startsWith("12")
+      ? product.ratio.startsWith("24")
         : true;
     const matchesStatus = activeFilter.startsWith("Low Stock")
       ? product.status === "Low Stock"
@@ -164,10 +164,10 @@ export default function StockInventoryPage() {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg-base)" }}>
+    <div className="sm-page sm-inventory-page" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg-base)" }}>
 
       {/* ── Page Header ─────────────────────────────── */}
-      <div style={{
+      <div className="sm-page-header" style={{
         padding: "16px 20px 14px",
         borderBottom: "1px solid var(--border)",
         background: "var(--bg-surface)",
@@ -216,7 +216,7 @@ export default function StockInventoryPage() {
         </div>
 
         {/* ── KPI Summary Tiles ────────────────────── */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14, marginTop: 14 }}>
+        <div className="sm-kpi-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14, marginTop: 14 }}>
           <div className="stat-card">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
               <div>
@@ -276,13 +276,13 @@ export default function StockInventoryPage() {
       </div>
 
       {/* ── Main Body Split ─────────────────────────── */}
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+      <div className="sm-page-split sm-inventory-split" style={{ flex: 1, display: "flex", overflow: "hidden" }}>
 
         {/* ── Left Table Area ───────────────────────── */}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
+        <div className="sm-list-panel" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
 
           {/* Filter and Search Bar */}
-          <div style={{
+          <div className="sm-inventory-toolbar" style={{
             padding: "12px 18px", borderBottom: "1px solid var(--border)",
             background: "var(--bg-surface)", display: "flex", flexDirection: "column", alignItems: "stretch", gap: 10,
           }}>
@@ -371,7 +371,7 @@ export default function StockInventoryPage() {
           </div>
 
           {/* Table */}
-          <div style={{ flex: 1, overflowY: "auto" }}>
+          <div className="sm-table-scroll" style={{ flex: 1, overflowY: "auto" }}>
             <table className="bossone-table">
               <thead>
                 <tr>
@@ -482,7 +482,7 @@ export default function StockInventoryPage() {
         </div>
 
         {/* ── Right Panel: Product Details & Telemetry ── */}
-        <div className="split-panel">
+        <div className="split-panel sm-side-panel">
           <div style={{ padding: "16px 18px", borderBottom: "1px solid var(--border)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
               <span style={{ fontSize: 11, fontWeight: 800, color: "var(--text-muted)", letterSpacing: "0.08em", textTransform: "uppercase" }}>

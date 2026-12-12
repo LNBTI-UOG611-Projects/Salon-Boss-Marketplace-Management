@@ -314,6 +314,7 @@ export const en = {
     errorRequired: 'Enter your mobile number or email and your password.',
     errorInvalid: 'Incorrect login details. Check your mobile number, email or username and your password.',
     errorUnconfirmed: 'Verify your email address first. Check your inbox for the code.',
+    errorNotConfigured: 'Sign-in is not configured yet. Ask your team leader to add the Supabase settings to apps/web/.env.local.',
     panelDelivery: 'Sri Lanka Island-wide Delivery',
     panelNetwork: 'Verified Salon Partner Network',
     panelTitle: 'Professional Brands. Quality Products.',
