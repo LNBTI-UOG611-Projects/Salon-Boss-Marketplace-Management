@@ -6,6 +6,14 @@
  * Placeholders such as {count} are filled by t('key', { count: 3 }).
  */
 export const en = {
+  a11y: {
+    skipToContent: 'Skip to main content',
+  },
+  noAccess: {
+    title: 'No web workspace for this account',
+    body: 'Your role works in the BOSSONE Deliverer app on mobile. The web app has no workspace for it, so there is nothing here to open.',
+    toStore: 'Go to the storefront',
+  },
   common: {
     wholesaleB2b: 'Wholesale B2B',
     loading: 'Loading…',
@@ -40,6 +48,10 @@ export const en = {
     loadingShort: 'Loading…',
   },
   nav: {
+    recommendedProducts: 'Recommended products',
+    recentSearches: 'Recent searches',
+    serviceWorkspace: 'Service workspace',
+    accountantWorkspace: 'Finance workspace',
     myPicks: 'My Picks',
     shopAll: 'Shop All',
     myOrders: 'My Orders',
@@ -161,7 +173,14 @@ export const en = {
     how3Body: 'Prices are per unit unless the product says per pack. Pack products show the units inside.',
     how4Title: 'Delivered to your salon',
     how4Body: 'Island-wide dispatch with tax invoices for your salon account.',
-  },
+  
+pauseSlides: 'Pause carousel',
+resumeSlides: 'Play carousel',
+createAccount: 'Create Account',
+discoveryTitle: 'Discover Salon Essentials',
+carouselProgress: 'Product carousel progress',
+carouselPage: 'Group {current} of {total}',
+},
   mEntry: {
     subtitle: 'The wholesale network for Sri Lanka\'s salon and spa professionals — direct importer prices, in one place.',
     deliveryTitle: 'Island-wide',
@@ -665,7 +684,9 @@ export const en = {
     chainSub: 'SVAT invoicing',
     chainTitle: 'Ordering for several branches or every month?',
     chainBody: 'For standing monthly orders or delivery to several branches across Sri Lanka, talk to our account team about contract pricing.',
-  },
+  
+filters: 'Filters',
+},
   cart: {
     title: 'Your Cart',
     subtitle: 'Check quantities against each minimum order (MOQ) and your volume prices before checkout.',
@@ -835,7 +856,9 @@ export const en = {
       PAID: 'Paid',
       FAILED: 'Payment failed',
       REFUNDED: 'Refunded',
-    },
+    
+UNPAID: 'Unpaid',
+},
     deliveringTo: 'Delivering to',
     addressLocked: 'Address fixed for this order',
     recipient: 'Salon & receiver',
@@ -928,7 +951,28 @@ export const en = {
     bannerTitle: 'Ordering for several branches?',
     bannerText: 'Our team can help with bulk quantities, monthly restocks and brands we don’t list yet.',
     bannerCta: 'Talk to our team',
-  },
+  
+searchPh: 'Search salon products, SKUs, shades…',
+yourShopping: 'Your Salon Shopping',
+tailored: 'Tailored for your salon in {place}, from your shopping profile.',
+tailoredGeneral: 'Tailored from your shopping profile.',
+activeItems: '{count} products · {place}',
+track: 'Track',
+regularShort: 'My Regular Products',
+savedCount: '{count} Saved',
+viewAll: 'View All',
+curated: 'Curated For Your Profile',
+matched: 'Matched to your interests',
+preferred: 'Your Preferred Brands',
+preferredText: 'Authorised Sri Lankan imports',
+verified: 'Verified',
+manage: 'Manage',
+moreEyebrow: 'Explore more',
+moreTitle: 'Looking for other formulations?',
+fullCatalogue: 'Full Catalogue',
+wholesale: 'Wholesale',
+addNamed: 'Add {name} to cart',
+},
   help: {
     stripTitle: 'Need help with products or bulk orders?',
     stripText: 'Call or email our team and we will help you choose.',
@@ -975,7 +1019,9 @@ export const en = {
     stillText: 'Talk to our support team. We are happy to help.',
     orderHint: 'Need help with an order? Open the order and choose',
     contactSupport: 'Contact Support',
-  },
+  
+loadFailed: 'We could not load the help articles. Check your connection and try again.',
+},
   shop: {
     yourCart: 'Your Cart',
     itemsCount: '{count} items',
@@ -1250,7 +1296,12 @@ export const en = {
     evResolved: 'This conversation was marked as resolved',
     evReopened: 'The conversation was reopened',
     evOrderStatus: 'Order update: {status}',
-  },
+  
+typeMessage: 'Type a message…',
+newMessages: '{count} new messages · Jump to latest',
+messageHistory: 'Conversation messages',
+filterConversations: 'Filter conversations',
+},
   accountNav: {
     label: 'Account sections',
     profile: 'My Profile',
@@ -1349,7 +1400,12 @@ export const en = {
     discardText: 'The changes you made in this panel will be lost.',
     keepEditing: 'Keep editing',
     discard: 'Discard',
-  },
+  
+identityNotSubmitted: 'Not submitted',
+identityPending: 'Pending review',
+identityClarification: 'Action required',
+identityRejected: 'Rejected',
+},
   prefs: {
     back: 'Back to My Profile',
     title: 'My Shopping Preferences',
@@ -1679,13 +1735,23 @@ export const en = {
       RETURN_REQUESTED: { title: 'Return request received', body: 'We received your request ({outcome}) for order {order}. Our accounts team will review it.' },
       RETURN_DECIDED: { title: 'Return request reviewed', body: 'Our team decided {outcome} for order {order}. {reason}' },
       RETURN_COMPLETED: { title: 'Return completed', body: 'The outcome for order {order} has been carried out. {reason}' },
-    },
+    
+CANCEL_APPROVED: { title: 'Cancellation approved', body: 'Your request to cancel order {order} was approved. {reason}' },
+CANCEL_REJECTED: { title: 'Cancellation not approved', body: 'We could not cancel order {order}. {reason}' },
+DELIVERY_ARRIVED: { title: 'Your delivery has arrived', body: 'The driver is at your salon with order {order}. Please check the goods before accepting.' },
+COD_PARTLY_COLLECTED: { title: 'Part payment received', body: 'We received part of the cash payment for order {order}. The balance is still due.' },
+CREDIT_NOTE_ISSUED: { title: 'Credit note issued', body: 'Credit note {creditNote} for {amount} was issued against order {order}.' },
+LOYALTY_POINTS_EARNED: { title: 'Loyalty points earned', body: 'You earned {points} points on order {order}.' },
+},
     prefsTitle: 'Choose what you are told about',
     prefsText: 'Turn off the kinds of notifications you do not need. Order and payment notices are always on because you need them to manage your orders.',
     required: 'Always on',
     prefsNote: 'These settings control the notification centre and the bell. Your order and payment messages still appear on each order page.',
     prefsSaved: 'Notification preferences saved',
-  },
+  
+actLoyalty: 'View Rewards',
+actDocuments: 'View Documents',
+},
   invoices: {
     title: 'Invoices & Purchase Documents',
     subtitle: 'View and download (PDF) the invoices, payment receipts and credit notes for your salon’s wholesale orders.',
@@ -1773,7 +1839,23 @@ export const en = {
     creditEmpty: 'No credit notes',
     creditEmptyText: 'When our accounts team credits part of an order (for example after a damage report), the credit note appears here.',
     creditTotal: 'Total credited: {amount}',
-  },
+  
+mobileTitle: 'Invoices & Documents',
+documentType: 'Document type',
+mobileInvoices: 'Invoices',
+mobileReceipts: 'Payment Receipts',
+mobileCreditNotes: 'Credit Notes',
+filtersDone: 'Done',
+docTitleReceipt: 'Payment Receipt',
+creditNoteNumber: 'Credit note number',
+creditReason: 'Reason',
+creditAmount: 'Credit amount',
+share: 'Share document',
+dragToClose: 'Drag down to close the document',
+documentContent: 'Document content',
+documentReady: 'Document loaded',
+lineItems: 'Invoice line items; scroll horizontally to view all columns',
+},
   loyalty: {
     title: 'My Loyalty & Rewards',
     subtitle: 'Grow your salon and unlock new benefits with BOSSONE.LK.',
@@ -1866,7 +1948,13 @@ export const en = {
     kind: { EARNED: 'Points earned', REVERSED: 'Points reversed', ADJUSTED: 'Adjustment' },
     ctaTitleAny: 'Keep your salon stocked',
     ctaTextAny: 'Browse professional products at wholesale prices.',
-  },
+  
+qualifyingPurchases: 'Qualifying purchases',
+noQualifyingPurchases: 'No delivered, paid orders have qualified yet.',
+qualifyingOrdersLoadFailed: 'Could not load qualifying purchases.',
+qualifyingRule: 'Only delivered orders with confirmed payment qualify for points.',
+items: 'items',
+},
   ret: {
     title: 'Return & outcome request',
     intro: 'Your delivery report records {units} unit(s) with a problem. Tell us what outcome you are asking for and our accounts team will decide what happens next.',
@@ -2037,6 +2125,19 @@ export const en = {
     brands: 'Brands',
     help: 'Help',
     signIn: 'Sign in',
+  },
+
+accountHub: {
+    navLabel: 'Account shortcuts',
+    shopping: 'Shopping',
+    personalBusiness: 'Personal & business',
+    preferences: 'Preferences & settings',
+    documentsCommunication: 'Documents & communication',
+    security: 'Security & preferences',
+    profileContact: 'Personal information & contact',
+    notificationPreferences: 'Notification preferences',
+    language: 'Preferred language',
+    appearance: 'Appearance',
   },
 };
 

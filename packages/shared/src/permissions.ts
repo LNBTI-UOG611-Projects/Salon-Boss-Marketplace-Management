@@ -43,6 +43,8 @@ export const PERMISSIONS = [
   // Delivery (Member 02)
   'delivery.read_assigned',
   'delivery.update',
+  'delivery.assign',
+  'delivery.track',
 
   // Payments (Member 03)
   'payments.verify',
@@ -124,6 +126,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'exceptions.raise',
     'deliverers.report',
     'goals.self',
+    'delivery.assign',
+    'delivery.track',
   ],
   STOCK_MANAGER: [
     'products.read_all',
@@ -193,6 +197,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'deliverers.report',
     'deliverers.discipline',
     'settings.manage',
+    'delivery.track',
     'expenses.manage',
   ],
 };

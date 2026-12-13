@@ -124,3 +124,19 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
+
+/** Fetches an authorized generated file for native Web Share without exposing document endpoints. */
+export async function apiFile(path: string, fallbackName: string): Promise<File> {
+  let token: string | undefined;
+  try {
+    const { data } = await createClient().auth.getSession();
+    token = data.session?.access_token;
+  } catch {
+    // The API remains the authority and will reject an unauthenticated request.
+  }
+  const res = await send(`${API_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) await parse(res);
+  const blob = await res.blob();
+  const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '');
+  return new File([blob], match?.[1] ?? fallbackName, { type: blob.type || 'application/pdf' });
+}
