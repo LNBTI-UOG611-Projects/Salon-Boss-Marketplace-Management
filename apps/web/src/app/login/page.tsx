@@ -16,14 +16,7 @@ interface LoginTokens {
   refresh_token: string;
 }
 
-/** Local-only account for previewing the stock workspace in development. */
-function isLocalStockDemo(identifier: string, password: string): boolean {
-  return process.env.NODE_ENV === 'development'
-    && identifier.trim().toLowerCase() === 'stock@bossone.test'
-    && password === 'Password123!';
-}
-
-/** A01 / L01 - Customer sign-in with a mobile number, email or username. */
+/** A01 / L01 - Customer and staff sign-in with mobile number, email or username. */
 function LoginForm() {
   const router = useRouter();
   const { t, locale, setLocale } = useT();
@@ -76,14 +69,6 @@ function LoginForm() {
     setBusy(true);
     setError(null);
     try {
-      if (isLocalStockDemo(identifier, password)) {
-        // This marker is only for the current browser tab; no password or real auth token is stored.
-        sessionStorage.setItem('bossone-local-stock-demo', 'true');
-        setPassword('');
-        router.push('/workspace/stock');
-        return;
-      }
-
       const problem = await signIn();
       setPassword('');
       if (problem) {

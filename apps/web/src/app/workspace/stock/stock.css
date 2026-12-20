@@ -173,15 +173,23 @@ body {
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  border-radius: 7px;
+  padding: 8px 14px;
+  min-height: 36px;
+  border-radius: 8px;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
   border: 1px solid transparent;
   transition: all 0.15s ease;
   user-select: none;
   white-space: nowrap;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
 }
 .btn:hover {
   transform: translateY(-1px);
@@ -233,7 +241,10 @@ body {
   background: var(--bg-input);
   border: 1px solid var(--border);
   color: var(--text-primary);
-  border-radius: 7px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-height: 36px;
+  font-size: 13px;
   font-family: inherit;
   transition: border-color 0.15s, box-shadow 0.15s;
 }

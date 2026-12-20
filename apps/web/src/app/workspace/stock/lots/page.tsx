@@ -1,479 +1,325 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import {
+  ACTION_EFFECT,
+  STOCK_ACTIONS,
+  availableStock,
+  type StockAction,
+  type StockDetailDto,
+  type WarehouseRowDto,
+} from "@bossone/shared";
+import { warehouseApi } from "@/lib/warehouse-api";
 
-const MOCK_LEDGER_PRODUCTS = {
-  "KRT-SER-250": { name: "Keratin Smooth Restorative Serum 250ml", category: "Hair Treatment", bay: "Bay A, Rack A-06", barcode: "4792019482501", batch: "LOT-2024-K25", origin: "Sri Lanka", physical: 1440, physicalPack: "120 Pks", reserved: 144, reservedPack: "12 Pks", damaged: 12, damagedPack: "1 Pk", quarantined: 0, quarantinePack: "0 Pk", availablePack: "107 Pks", packSize: 12, unitPrice: 2200 },
-  "ARG-OIL-100": { name: "Argan Moisture Hair Oil 100ml", category: "Luxury Hair Care", bay: "Sector A, Rack A-12, Bin 04", barcode: "4792019481023", batch: "LOT-2024-88A", origin: "Morocco / Bottled LK", physical: 240, physicalPack: "10 Pks On-Shelf", reserved: 120, reservedPack: "5 Pks Orders", damaged: 24, damagedPack: "1 Pk Bay B-04", quarantined: 24, quarantinePack: "1 Pk Batch QA", availablePack: "3 Pks", packSize: 24, unitPrice: 1850 },
-  "TEA-DLM-500": { name: "Dilmah Premium Ceylon Tea 500g", category: "Beverage Raw Stock", bay: "Bay C, Rack C-02", barcode: "4792019485006", batch: "LOT-2024-T50", origin: "Sri Lanka", physical: 3600, physicalPack: "300 Pks", reserved: 480, reservedPack: "40 Pks", damaged: 0, damagedPack: "0 Pk", quarantined: 0, quarantinePack: "0 Pk", availablePack: "260 Pks", packSize: 12, unitPrice: 950 },
-  "CIN-CEY-025": { name: "Ceylon Cinnamon Essence 250ml", category: "Essential Oils", bay: "Bay B, Rack B-07", barcode: "4792019480251", batch: "LOT-2024-C25", origin: "Sri Lanka", physical: 180, physicalPack: "7.5 Pks", reserved: 36, reservedPack: "1.5 Pks", damaged: 24, damagedPack: "1 Pk", quarantined: 0, quarantinePack: "0 Pk", availablePack: "5 Pks", packSize: 24, unitPrice: 1450 },
-  "BIS-MUN-490": { name: "Munchee Super Cream Cracker 490g", category: "Food Service Supplies", bay: "Bay D, Rack D-01", barcode: "4792019480497", batch: "LOT-2024-M49", origin: "Sri Lanka", physical: 96, physicalPack: "2 Pks", reserved: 96, reservedPack: "2 Pks", damaged: 0, damagedPack: "0 Pk", quarantined: 0, quarantinePack: "0 Pk", availablePack: "0 Pks", packSize: 48, unitPrice: 420 },
-} as const;
+const ACTION_LABELS: Record<StockAction, { label: string; desc: string; color: string }> = {
+  RECEIVE: { label: "Receive Stock (+Physical)", desc: "Add newly received units to physical shelf stock.", color: "var(--status-green)" },
+  DAMAGE: { label: "Mark Damaged (+Damaged)", desc: "Flag broken/leaking units so they cannot be sold.", color: "var(--status-red)" },
+  QUARANTINE: { label: "Hold in Quarantine (+Quarantined)", desc: "Set units aside for QC/lab inspection.", color: "var(--accent-amber)" },
+  RELEASE: { label: "Release Quarantine (-Quarantined)", desc: "Return cleared quarantine units to sellable pool.", color: "var(--accent-teal)" },
+  WRITE_OFF: { label: "Write Off Damaged (-Physical, -Damaged)", desc: "Scrap previously damaged units permanently.", color: "var(--status-orange)" },
+};
 
-export default function StockLotsAdjustmentPage() {
+export default function WarehouseLotsPage() {
   const searchParams = useSearchParams();
-  const requestedSku = searchParams.get("sku") ?? "ARG-OIL-100";
-  const selectedSku = requestedSku in MOCK_LEDGER_PRODUCTS ? requestedSku as keyof typeof MOCK_LEDGER_PRODUCTS : "ARG-OIL-100";
-  const product = MOCK_LEDGER_PRODUCTS[selectedSku];
-  const [adjustType, setAdjustType] = useState<"increase" | "decrease">("increase");
-  const [adjustUnits, setAdjustUnits] = useState(48);
-  const [reasonCode, setReasonCode] = useState("Physical Cycle Count Reconciliation");
-  const [authNote, setAuthNote] = useState("Dock discrepancy resolved after recounting Rack A-12 lower shelf.");
-  const [historyFilter, setHistoryFilter] = useState<"all" | "increases" | "decreases">("all");
-  const [showSuccessToast, setShowSuccessToast] = useState(false);
-  const [physicalStock, setPhysicalStock] = useState<number>(product.physical);
-  const [demoHistory, setDemoHistory] = useState<Array<{ date: string; shift: string; type: string; delta: string; deltaColor: string; physicalBefore: number; physicalAfter: number; reason: string }>>([]);
+  const initialSku = searchParams.get("sku") ?? "";
 
-  const initialPhysical = physicalStock;
-  const reserved = product.reserved;
-  const damaged = product.damaged;
-  const quarantined = product.quarantined;
+  const [skuList, setSkuList] = useState<WarehouseRowDto[]>([]);
+  const [selectedSku, setSelectedSku] = useState<string>(initialSku);
+  const [detail, setDetail] = useState<StockDetailDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const currentAvailable = initialPhysical - reserved - damaged - quarantined;
-  const ledgerStatus = currentAvailable <= 0 ? "Out of Stock" : currentAvailable < 96 ? "Low Stock Alert" : "Available";
+  // Adjustment form state
+  const [action, setAction] = useState<StockAction>("RECEIVE");
+  const [quantity, setQuantity] = useState<number>(6);
+  const [reason, setReason] = useState<string>("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const projectedPhysical = adjustType === "increase"
-    ? initialPhysical + adjustUnits
-    : Math.max(0, initialPhysical - adjustUnits);
+  const loadDetail = useCallback(async (skuOrId: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await warehouseApi.variantDetail(skuOrId);
+      setDetail(res);
+      setSelectedSku(res.row.sku);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const projectedAvailable = adjustType === "increase"
-    ? currentAvailable + adjustUnits
-    : Math.max(0, currentAvailable - adjustUnits);
+  useEffect(() => {
+    void warehouseApi
+      .inventory({ pageSize: 50 })
+      .then((res) => {
+        setSkuList(res.rows);
+        const target = initialSku || res.rows[0]?.sku;
+        if (target) void loadDetail(target);
+      })
+      .catch((e) => {
+        setError((e as Error).message);
+        setLoading(false);
+      });
+  }, [initialSku, loadDetail]);
 
-  const handleApplyAdjustment = (e: React.FormEvent) => {
+  const handleApplyMovement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (adjustUnits <= 0 || !reasonCode) return;
-    if (adjustType === "decrease" && adjustUnits > currentAvailable) {
-      window.alert(`This demo cannot reduce by ${adjustUnits} units; only ${currentAvailable} units are available to sell.`);
+    if (!detail) return;
+    if (!reason.trim()) {
+      setError("Please enter a clear audit reason for this stock adjustment.");
       return;
     }
-    setDemoHistory((entries) => [{ date: "Just now", shift: "Local demo · Not synced", type: reasonCode, delta: `${adjustType === "increase" ? "+" : "-"}${adjustUnits} Units`, deltaColor: adjustType === "increase" ? "var(--status-green)" : "var(--status-red)", physicalBefore: initialPhysical, physicalAfter: projectedPhysical, reason: authNote || "No note added" }, ...entries]);
-    setPhysicalStock(projectedPhysical);
-    localStorage.setItem(`bossone-stock-ledger-${selectedSku}`, JSON.stringify({ physical: projectedPhysical, reasonCode, authNote, delta: adjustType === "increase" ? adjustUnits : -adjustUnits }));
-    setShowSuccessToast(true);
-    setTimeout(() => {
-      setShowSuccessToast(false);
-    }, 4000);
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await warehouseApi.moveStock(detail.row.variantId, {
+        action,
+        quantity: Number(quantity),
+        reason: reason.trim(),
+      });
+      setNotice(`Recorded ${action} of ${quantity} units for ${detail.row.sku} in PostgreSQL ledger.`);
+      setReason("");
+      await loadDetail(detail.row.sku);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const historyEntries = [...demoHistory, ...(selectedSku === "ARG-OIL-100" ? [
-    {
-      date: "Today, 09:15 AM", shift: "Shift A · Rec#ADJ-4409",
-      type: "Cycle Count Reconciliation", delta: "+48 Units (+2 Pk)",
-      deltaColor: "var(--status-green)", physicalBefore: 240, physicalAfter: 288,
-      reason: "Physical count recount on Bay A-12",
-    },
-    {
-      date: "22 Oct 2024, 16:30 PM", shift: "Shift B · Rec#ADJ-4381",
-      type: "Damaged Stock Segregation", delta: "-24 Units (-1 Pk)",
-      deltaColor: "var(--status-red)", physicalBefore: 264, physicalAfter: 240,
-      reason: "Quarantine hold moved to Bay B-04",
-    },
-    {
-      date: "19 Oct 2024, 11:00 AM", shift: "Shift A · Rec#ADJ-4310",
-      type: "Inbound GRN-2024-0842", delta: "+120 Units (+5 Pk)",
-      deltaColor: "var(--status-green)", physicalBefore: 144, physicalAfter: 264,
-      reason: "Verified PO from Moroccan Supplier",
-    },
-    {
-      date: "14 Oct 2024, 14:15 PM", shift: "Shift B · Rec#ADJ-4255",
-      type: "Damaged Seal Write-off", delta: "-12 Units (-0.5 Pk)",
-      deltaColor: "var(--status-red)", physicalBefore: 156, physicalAfter: 144,
-      reason: "Crushed carton write-off authorised by Owner",
-    },
-    {
-      date: "08 Oct 2024, 10:00 AM", shift: "Shift A · Rec#ADJ-4190",
-      type: "Supplier Batch Return", delta: "-24 Units (-1 Pk)",
-      deltaColor: "var(--status-red)", physicalBefore: 180, physicalAfter: 156,
-      reason: "Consignor recall claim #CLM-89",
-    },
-  ] : [])];
-  const visibleHistory = historyEntries.filter((entry) => historyFilter === "all"
-    || (historyFilter === "increases" ? entry.delta.startsWith("+") : entry.delta.startsWith("-")));
+  // Live preview of before -> after figures
+  const previewAfter = detail
+    ? (() => {
+        const eff = ACTION_EFFECT[action];
+        const qty = Math.max(0, Number(quantity) || 0);
+        const fig = {
+          physical: detail.row.figures.physical + eff.physical * qty,
+          reserved: detail.row.figures.reserved,
+          damaged: detail.row.figures.damaged + eff.damaged * qty,
+          quarantined: detail.row.figures.quarantined + eff.quarantined * qty,
+        };
+        return { ...fig, available: availableStock(fig) };
+      })()
+    : null;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg-base)" }}>
-
-      {/* ── Page Header ─────────────────────────────── */}
-      <div style={{
-        padding: "16px 20px 14px",
-        borderBottom: "1px solid var(--border)",
-        background: "var(--bg-surface)",
-        flexShrink: 0,
-      }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "var(--text-muted)" }}>
-            <Link href="/workspace/stock/inventory" style={{ color: "var(--text-muted)", textDecoration: "none" }}>
-              ← BACK TO UI03: WAREHOUSE INVENTORY &amp; AVAILABILITY
-            </Link>
-            <span>/</span>
-            <span style={{ color: "var(--accent-teal)" }}>ADJUSTMENT LEDGER</span>
+    <div style={{ height: "100%", overflowY: "auto", padding: 20, background: "var(--bg-base)" }}>
+      {/* Header & SKU Selector */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+        <div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-teal)", letterSpacing: "0.06em" }}>
+            WAREHOUSE LOTS & QUANTITY ADJUSTMENTS
           </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-muted)" }}>
-              <span>📍 Colombo Main · {product.bay}</span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "var(--status-green)", fontWeight: 700 }}>
-              <span>🛡 Responsible Officer: Rajan P. (EMP#BOS-104)</span>
-            </div>
-          </div>
+          <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", marginTop: 2 }}>
+            {detail ? `${detail.row.productName} (${detail.row.sku})` : "Warehouse Lot Ledger"}
+          </h1>
         </div>
 
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
-                Stock Quantity Management
-              </h1>
-              <span style={{
-                background: "#0b1e36", color: "#38bdf8",
-                fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 4,
-              }}>
-                SKU: {selectedSku}
-              </span>
-            </div>
-            <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 2 }}>
-              Record an authorised physical count adjustment and review this SKU’s stock movement history.
-            </p>
-          </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <label style={{ fontSize: 12, color: "var(--text-muted)", fontWeight: 600 }}>Switch SKU:</label>
+          <select
+            className="input-base"
+            value={selectedSku}
+            onChange={(e) => void loadDetail(e.target.value)}
+            style={{ minWidth: 260, fontSize: 12.5 }}
+          >
+            {skuList.map((item) => (
+              <option key={item.variantId} value={item.sku}>
+                {item.sku} — {item.productName} ({item.available} avail)
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
-      {/* Toast Notification */}
-      {showSuccessToast && (
-        <div style={{
-          position: "fixed", top: 70, right: 24, zIndex: 100,
-          background: "#065f46", color: "#ffffff", padding: "12px 20px",
-          borderRadius: 8, boxShadow: "0 10px 25px rgba(0,0,0,0.4)",
-          display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: 700,
-        }}>
-          <span>✓</span>
-          <span>Demo adjustment applied on this page: {adjustType === "increase" ? "+" : "-"}{adjustUnits} units. Browser only; not saved to Supabase.</span>
+      {error && (
+        <div style={{ padding: "10px 14px", marginBottom: 14, borderRadius: 8, background: "#ef444418", border: "1px solid #ef444440", color: "var(--status-red)", fontSize: 12.5 }}>
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div style={{ padding: "10px 14px", marginBottom: 14, borderRadius: 8, background: "#10b98118", border: "1px solid #10b98140", color: "var(--status-green)", fontSize: 12.5 }}>
+          ✓ {notice}
         </div>
       )}
 
-      {/* ── Main 2-Column Split ─────────────────────── */}
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-
-        {/* ── Left Column: Adjustment Form & Specs ───── */}
-        <div style={{ flex: "0 0 520px", borderRight: "1px solid var(--border)", overflowY: "auto", padding: "18px 20px" }}>
-
-          {/* Product Profile Spec */}
-          <div style={{
-            background: "var(--bg-surface)", border: "1px solid var(--border)",
-            borderRadius: 10, padding: "16px", marginBottom: 16,
-          }}>
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-              <div style={{
-                width: 52, height: 52, borderRadius: 8, background: "#f8fafc",
-                border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 26, flexShrink: 0,
-              }}>
-                🧴
+      {loading && !detail ? (
+        <div style={{ padding: 32, textAlign: "center", color: "var(--text-muted)" }}>Loading SKU ledger...</div>
+      ) : detail ? (
+        <div className="sm-page-split" style={{ display: "grid", gridTemplateColumns: "1fr 390px", gap: 16, alignItems: "start" }}>
+          {/* Left: Live Figures + Ledger + Reservations */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 10 }}>
+              <div className="stat-card">
+                <div className="stat-card-label">Physical</div>
+                <div style={{ fontSize: 22, fontWeight: 800 }}>{detail.row.figures.physical}</div>
               </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                  <div>
-                    <div style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text-muted)", letterSpacing: "0.08em" }}>
-                      {product.category.toUpperCase()}
-                    </div>
-                    <div style={{ fontSize: 15, fontWeight: 800, color: "var(--text-primary)" }}>
-                      {product.name}
-                    </div>
-                  </div>
-                  <span className="monospace" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    Barcode: {product.barcode}
-                  </span>
-                </div>
-                <div style={{ display: "flex", gap: 12, fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
-                  <span>Batch ref: <strong>{product.batch}</strong></span>
-                  <span>Origin: {product.origin}</span>
-                </div>
+              <div className="stat-card">
+                <div className="stat-card-label">Reserved</div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "var(--accent-amber)" }}>{detail.row.figures.reserved}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-card-label">Damaged</div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "var(--status-red)" }}>{detail.row.figures.damaged}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-card-label">Quarantined</div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "var(--status-yellow)" }}>{detail.row.figures.quarantined}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-card-label">Available</div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "var(--status-green)" }}>{detail.row.available}</div>
               </div>
             </div>
 
-            {/* Wholesale Specs */}
-            <div style={{
-              marginTop: 12, background: "var(--bg-input)", border: "1px solid var(--border)",
-              borderRadius: 8, padding: "10px 12px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8,
-              fontSize: 11.5,
-            }}>
-              <div>
-                <div style={{ color: "var(--text-muted)" }}>Wholesale Contract:</div>
-                <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>1 Master Pack = {product.packSize} Units</div>
-                <div style={{ color: "var(--text-muted)", marginTop: 2 }}>Pack size is recorded for this SKU’s wholesale tier.</div>
+            {/* Active Reservations */}
+            <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 10, padding: 14 }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text-primary)", marginBottom: 10 }}>
+                Open Order Reservations ({detail.reservations.length})
               </div>
-              <div>
-                <div style={{ color: "var(--text-muted)" }}>Wholesale Tier Rate:</div>
-                <div style={{ fontWeight: 700, color: "var(--accent-teal)" }}>LKR {product.unitPrice.toLocaleString()}/u · LKR {(product.unitPrice * product.packSize).toLocaleString()}/Pk</div>
-                <div style={{ color: "var(--status-green)", marginTop: 2 }}>Admin Locked 🔒</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Physical Ledger Balance Box */}
-          <div style={{
-            background: "var(--bg-surface)", border: "1px solid var(--border)",
-            borderRadius: 10, padding: "16px", marginBottom: 16,
-          }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <span style={{ fontSize: 11, fontWeight: 800, color: "var(--text-muted)", letterSpacing: "0.08em" }}>
-                PHYSICAL LEDGER BALANCE
-              </span>
-              <span style={{ fontSize: 10.5, fontWeight: 800, background: "#fef3c7", color: "#b45309", padding: "2px 8px", borderRadius: 4 }}>
-                Status: {ledgerStatus}
-              </span>
+              {detail.reservations.length === 0 ? (
+                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>No open customer orders currently reserving this SKU.</div>
+              ) : (
+                <table className="bossone-table" style={{ width: "100%" }}>
+                  <thead>
+                    <tr>
+                      <th>Order #</th>
+                      <th>Salon</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: "right" }}>Qty Reserved</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.reservations.map((res) => (
+                      <tr key={res.orderId}>
+                        <td className="monospace" style={{ fontWeight: 700, color: "var(--accent-teal)" }}>{res.orderNumber}</td>
+                        <td>{res.customer ?? "Salon Customer"}</td>
+                        <td>{res.status}</td>
+                        <td style={{ textAlign: "right", fontWeight: 700 }}>{res.quantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6, textAlign: "center" }}>
-              <div style={{ background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 4px" }}>
-                <div style={{ fontSize: 9.5, color: "var(--text-muted)", fontWeight: 700 }}>PHYSICAL</div>
-                <div style={{ fontSize: 16, fontWeight: 900, color: "var(--text-primary)" }}>{initialPhysical}</div>
-                <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>{product.physicalPack}</div>
+            {/* Movement Ledger */}
+            <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 10, padding: 14 }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text-primary)", marginBottom: 10 }}>
+                Immutable Stock Movement Ledger ({detail.movements.length} recent)
               </div>
-              <div style={{ background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 4px" }}>
-                <div style={{ fontSize: 9.5, color: "var(--text-muted)", fontWeight: 700 }}>(−) RESERV.</div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--text-primary)" }}>{reserved}</div>
-                <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>{product.reservedPack}</div>
-              </div>
-              <div style={{ background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 4px" }}>
-                <div style={{ fontSize: 9.5, color: "var(--status-red)", fontWeight: 700 }}>(−) DMG.</div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--status-red)" }}>{damaged}</div>
-                <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>{product.damagedPack}</div>
-              </div>
-              <div style={{ background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 4px" }}>
-                <div style={{ fontSize: 9.5, color: "var(--accent-amber)", fontWeight: 700 }}>(−) Q/A</div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--accent-amber)" }}>{quarantined}</div>
-                <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>{product.quarantinePack}</div>
-              </div>
-              <div style={{ background: "#fef3c730", border: "1px solid #fef3c7", borderRadius: 6, padding: "8px 4px" }}>
-                <div style={{ fontSize: 9.5, color: "var(--accent-amber)", fontWeight: 800 }}>AVAILABLE</div>
-                <div style={{ fontSize: 16, fontWeight: 900, color: "var(--accent-amber)" }}>{currentAvailable}</div>
-                <div style={{ fontSize: 9.5, color: "var(--accent-amber)" }}>{product.availablePack} available</div>
+              <div style={{ overflowX: "auto" }}>
+                <table className="bossone-table" style={{ width: "100%" }}>
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Kind</th>
+                      <th style={{ textAlign: "right" }}>Before → After</th>
+                      <th>Actor</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.movements.map((m) => (
+                      <tr key={m.id}>
+                        <td style={{ fontSize: 11.5, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+                          {new Date(m.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        </td>
+                        <td style={{ fontSize: 11.5, fontWeight: 700 }}>{m.kind.replaceAll("_", " ")}</td>
+                        <td className="monospace" style={{ textAlign: "right", fontSize: 12 }}>
+                          {m.physicalBefore} → <strong>{m.physicalAfter}</strong>
+                        </td>
+                        <td style={{ fontSize: 11.5 }}>{m.actor ?? "System"}</td>
+                        <td style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>{m.reason ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
 
-          {/* Interactive Adjustment Form */}
-          <form onSubmit={handleApplyAdjustment} style={{
-            background: "var(--bg-surface)", border: "1px solid var(--border)",
-            borderRadius: 10, padding: "16px",
-          }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--accent-teal)" }} />
-                <span style={{ fontSize: 13, fontWeight: 800, color: "var(--text-primary)" }}>Physical Stock Adjustment</span>
-              </div>
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Ledger Action</span>
+          {/* Right: Direct Adjustment Form */}
+          <form
+            onSubmit={handleApplyMovement}
+            className="split-panel"
+            style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: 16 }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 800, color: "var(--text-primary)", marginBottom: 4 }}>
+              Record Stock Movement
             </div>
+            <p style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 14 }}>
+              Writes directly to PostgreSQL `stock_movements` & updates `inventory_levels` atomically.
+            </p>
 
-            {/* Toggle Increase / Decrease */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
-              <button
-                type="button"
-                onClick={() => setAdjustType("increase")}
-                style={{
-                  padding: "10px", borderRadius: 8, cursor: "pointer",
-                  background: adjustType === "increase" ? "#16a34a" : "var(--bg-input)",
-                  color: adjustType === "increase" ? "#ffffff" : "var(--text-secondary)",
-                  border: `1px solid ${adjustType === "increase" ? "#16a34a" : "var(--border)"}`,
-                  fontWeight: 700, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                }}
-              >
-                <span>[+] Increase Physical Stock</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setAdjustType("decrease")}
-                style={{
-                  padding: "10px", borderRadius: 8, cursor: "pointer",
-                  background: adjustType === "decrease" ? "#dc2626" : "var(--bg-input)",
-                  color: adjustType === "decrease" ? "#ffffff" : "var(--text-secondary)",
-                  border: `1px solid ${adjustType === "decrease" ? "#dc2626" : "var(--border)"}`,
-                  fontWeight: 700, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                }}
-              >
-                <span>[−] Decrease Physical Stock</span>
-              </button>
-            </div>
-
-            {/* Quantity Input */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
-              <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--text-muted)", marginBottom: 4 }}>
-                  Quantity to Adjust (Units)
-                </label>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <input
-                    type="number"
-                    min="1"
-                    max="1000"
-                    value={adjustUnits}
-                    onChange={(e) => setAdjustUnits(parseInt(e.target.value) || 0)}
-                    className="input-base"
-                    style={{ width: "100%", padding: "8px 12px", fontSize: 16, fontWeight: 800 }}
-                  />
-                </div>
-                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
-                  = {Math.round((adjustUnits / product.packSize) * 10) / 10} Master Wholesale Packs (LKR {(adjustUnits * product.unitPrice).toLocaleString()})
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--text-muted)", marginBottom: 4 }}>
-                  Reason Code (Mandatory) *
-                </label>
-                <select
-                  value={reasonCode}
-                  onChange={(e) => setReasonCode(e.target.value)}
-                  className="input-base"
-                  style={{ width: "100%", padding: "8px 10px", fontSize: 12 }}
-                >
-                  <option>Physical Cycle Count Reconciliation</option>
-                  <option>Damaged Stock Segregation</option>
-                  <option>Supplier Return Intake</option>
-                  <option>Storefront Display Sample</option>
-                  <option>Quarantine Transfer Bay B</option>
-                </select>
-                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
-                  Category: Internal Audit Ledger
-                </div>
-              </div>
-            </div>
-
-            {/* Notes */}
-            <div style={{ marginBottom: 14 }}>
-              <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--text-muted)", marginBottom: 4 }}>
-                Authorised Notes / Internal Memo
-              </label>
-              <textarea
-                value={authNote}
-                onChange={(e) => setAuthNote(e.target.value)}
-                rows={2}
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, marginBottom: 4 }}>Action Type</label>
+              <select
                 className="input-base"
-                style={{ width: "100%", padding: "8px 12px", fontSize: 12 }}
+                value={action}
+                onChange={(e) => setAction(e.target.value as StockAction)}
+                style={{ width: "100%" }}
+              >
+                {STOCK_ACTIONS.map((act) => (
+                  <option key={act} value={act}>
+                    {ACTION_LABELS[act].label}
+                  </option>
+                ))}
+              </select>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>{ACTION_LABELS[action].desc}</div>
+            </div>
+
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, marginBottom: 4 }}>Quantity (Units)</label>
+              <input
+                type="number"
+                min={1}
+                max={100000}
+                className="input-base"
+                value={quantity}
+                onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+                style={{ width: "100%" }}
+                required
               />
             </div>
 
-            {/* Real-time Projected Ledger Impact */}
-            <div style={{
-              background: "#0284c715", border: "1px solid #0284c740",
-              borderRadius: 8, padding: "12px", marginBottom: 14,
-            }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 800, color: "#0284c7" }}>REAL-TIME PROJECTED LEDGER</span>
-                <span style={{ fontSize: 11, color: "var(--status-green)", fontWeight: 700 }}>✓ Non-negative Guardrail Passed</span>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 12 }}>
-                <div>
-                  <div style={{ color: "var(--text-muted)" }}>Physical Stock Impact:</div>
-                  <div style={{ fontWeight: 800, color: "var(--text-primary)" }}>
-                    {initialPhysical}u → <strong style={{ color: adjustType === "increase" ? "var(--status-green)" : "var(--status-red)" }}>{projectedPhysical} Units</strong>
-                  </div>
-                </div>
-                <div>
-                  <div style={{ color: "var(--text-muted)" }}>Sellable Available Impact:</div>
-                  <div style={{ fontWeight: 800, color: "var(--text-primary)" }}>
-                    {currentAvailable}u → <strong style={{ color: adjustType === "increase" ? "var(--status-green)" : "var(--status-red)" }}>{projectedAvailable} Units</strong>
-                  </div>
-                </div>
-              </div>
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, marginBottom: 4 }}>Audit Reason *</label>
+              <textarea
+                className="input-base"
+                rows={3}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. Bay A-04 broken seal on 6 bottles during handling"
+                style={{ width: "100%" }}
+                required
+              />
             </div>
 
-            <button
-              type="submit"
-              className="btn btn-teal"
-              style={{ width: "100%", padding: "11px", justifyContent: "center", fontSize: 13, fontWeight: 700 }}
-            >
-              Preview Ledger Adjustment
+            {previewAfter && (
+              <div style={{ padding: 10, borderRadius: 8, background: "var(--bg-input)", border: "1px solid var(--border-subtle)", marginBottom: 14, fontSize: 11.5 }}>
+                <div style={{ fontWeight: 700, marginBottom: 6 }}>Preview After Saving:</div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>Physical: {detail.row.figures.physical} → <strong>{previewAfter.physical}</strong></span>
+                  <span>Available: {detail.row.available} → <strong style={{ color: "var(--status-green)" }}>{previewAfter.available}</strong></span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
+                  <span>Damaged: {detail.row.figures.damaged} → <strong>{previewAfter.damaged}</strong></span>
+                  <span>Quarantined: {detail.row.figures.quarantined} → <strong>{previewAfter.quarantined}</strong></span>
+                </div>
+              </div>
+            )}
+
+            <button type="submit" className="btn btn-teal" disabled={submitting} style={{ width: "100%", padding: "10px 14px", fontWeight: 700 }}>
+              {submitting ? "Saving Movement..." : "Post Movement to Ledger →"}
             </button>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 8, textAlign: "center" }}>
-              Frontend demo only; connect the backend before recording real stock changes.
-            </div>
           </form>
         </div>
-
-        {/* ── Right Column: Stock Adjustment History ───── */}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0, padding: "18px 20px" }}>
-
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <div>
-              <div style={{ fontSize: 15, fontWeight: 800, color: "var(--text-primary)" }}>
-                Stock Adjustment History
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Permanent ledger history for SKU: {selectedSku}
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: 4 }}>
-              {[
-                { label: `All (${historyEntries.length})`, value: "all" as const },
-                { label: "Increases (+)", value: "increases" as const },
-                { label: "Decreases (−)", value: "decreases" as const },
-              ].map((tab) => (
-                <button
-                  key={tab.value}
-                  onClick={() => setHistoryFilter(tab.value)}
-                  style={{
-                    background: historyFilter === tab.value ? "var(--accent-teal)" : "var(--bg-input)",
-                    color: historyFilter === tab.value ? "#ffffff" : "var(--text-secondary)",
-                    border: `1px solid ${historyFilter === tab.value ? "var(--accent-teal)" : "var(--border)"}`,
-                    padding: "4px 10px", borderRadius: 6, fontSize: 11.5, fontWeight: 600, cursor: "pointer",
-                  }}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* History Table */}
-          <div style={{ flex: 1, overflowY: "auto", background: "var(--bg-surface)", border: "1px solid var(--border)", borderRadius: 10 }}>
-            <table className="bossone-table">
-              <thead>
-                <tr>
-                  <th>Date &amp; Time</th>
-                  <th>Adjustment Type</th>
-                  <th>Delta Units</th>
-                  <th>Physical Ledger</th>
-                  <th>Reason &amp; Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleHistory.map((h, i) => (
-                  <tr key={i}>
-                    <td>
-                      <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{h.date}</div>
-                      <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{h.shift}</div>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>{h.type}</div>
-                    </td>
-                    <td>
-                      <span style={{ fontWeight: 800, color: h.deltaColor, fontSize: 13 }}>
-                        {h.delta}
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                        {h.physicalBefore} → <strong style={{ color: "var(--text-primary)" }}>{h.physicalAfter}</strong>
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>{h.reason}</div>
-                    </td>
-                  </tr>
-                ))}
-                {visibleHistory.length === 0 && <tr><td colSpan={5} style={{ padding: 28, textAlign: "center", color: "var(--text-muted)" }}>No sample adjustment history is available for this SKU.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 }

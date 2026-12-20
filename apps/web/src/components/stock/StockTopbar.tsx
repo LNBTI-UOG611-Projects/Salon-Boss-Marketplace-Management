@@ -4,6 +4,9 @@ import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "@/context/ThemeContext";
+import { apiFetch } from "@/lib/api";
+import { createClient } from "@/lib/supabase";
+import { exceptionsApi, warehouseApi } from "@/lib/warehouse-api";
 
 interface SearchResult {
   title: string;
@@ -12,18 +15,6 @@ interface SearchResult {
   href: string;
   badge: string;
 }
-
-const SEARCH_DATABASE: SearchResult[] = [
-  { title: "Argan Moisture Hair Oil 100ml", category: "Warehouse SKU", skuOrCode: "ARG-OIL-100", href: "/workspace/stock/inventory", badge: "Low Stock" },
-  { title: "Keratin Smooth Restorative Serum 250ml", category: "Warehouse SKU", skuOrCode: "KRT-SER-250", href: "/workspace/stock/inventory", badge: "In Stock" },
-  { title: "Dilmah Premium Ceylon Tea 500g", category: "Warehouse SKU", skuOrCode: "TEA-DLM-500", href: "/workspace/stock/inventory", badge: "In Stock" },
-  { title: "Order #ORD-2024-8842 (Salon Glow)", category: "Customer Order", skuOrCode: "ORD-2024-8842", href: "/workspace/stock/reservations", badge: "Partial Shortage" },
-  { title: "Order #ORD-2024-8841 (Nirvana Wellness)", category: "Customer Order", skuOrCode: "ORD-2024-8841", href: "/workspace/stock/reservations", badge: "Collected" },
-  { title: "GRN-2024-0891 (Dilmah PO Inbound)", category: "Inbound Consignment", skuOrCode: "GRN-2024-0891", href: "/workspace/stock/inbound", badge: "12 Deficit" },
-  { title: "Batch #CNT-2024-W42 (Zone A Cycle Count)", category: "Stock Count Audit", skuOrCode: "CNT-2024-W42", href: "/workspace/stock/counts", badge: "Pending Approval" },
-  { title: "Exception #EXP-2024-0089 (Bay A Shortage)", category: "Warehouse Exception", skuOrCode: "EXP-2024-0089", href: "/workspace/stock/exceptions", badge: "Critical" },
-  { title: "RMA-2024-0142 (Salon Elegance Return)", category: "Quarantine & Return", skuOrCode: "RMA-2024-0142", href: "/workspace/stock/returns", badge: "Awaiting Action" },
-];
 
 interface NotificationItem {
   id: string;
@@ -35,40 +26,11 @@ interface NotificationItem {
   href: string;
 }
 
-const NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: "n1",
-    time: "5m ago",
-    title: "Critical Warehouse Shortage",
-    desc: "Order #ORD-2024-8842 picked 36/48 bottles for ARG-OIL-100. Owner review requested.",
-    unread: true,
-    type: "critical",
-    href: "/workspace/stock/exceptions",
-  },
-  {
-    id: "n2",
-    time: "25m ago",
-    title: "Cycle Count Submitted for Approval",
-    desc: "Physical audit #CNT-2024-W42 signed by Rajan P. and witness Kusal M.",
-    unread: true,
-    type: "warning",
-    href: "/workspace/stock/counts",
-  },
-  {
-    id: "n3",
-    time: "1h ago",
-    title: "Inbound GRN Verified",
-    desc: "Harischandra Mills consignment of 1,440 bottles received at Bay 03.",
-    unread: true,
-    type: "success",
-    href: "/workspace/stock/inbound",
-  },
-];
-
 export function StockTopbar() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const tierParam = searchParams.get("tier");
   const urlPackFilter = tierParam === "retail" ? "Retail Units (12u/pk)" : tierParam === "bulk" ? "Bulk Cartons (24u/pk)" : "All Master Packs";
@@ -77,8 +39,13 @@ export function StockTopbar() {
   const [showShiftDropdown, setShowShiftDropdown] = useState(false);
   const [currentShift, setCurrentShift] = useState("Shift A (07:00 - 15:30)");
   const [showNotifications, setShowNotifications] = useState(false);
-  const [notificationsList, setNotificationsList] = useState(NOTIFICATIONS);
+  const [notificationsList, setNotificationsList] = useState<NotificationItem[]>([]);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [userProfile, setUserProfile] = useState<{ name: string; email: string; initials: string }>({
+    name: "Stock Manager",
+    email: "stock@bossone.test",
+    initials: "SM",
+  });
 
   const { theme, toggleTheme } = useTheme();
 
@@ -86,6 +53,64 @@ export function StockTopbar() {
   const notifRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
   const shiftRef = useRef<HTMLDivElement>(null);
+
+  // Load real signed-in user profile and live unresolved stock exceptions
+  useEffect(() => {
+    void apiFetch<{ fullName?: string | null; email?: string | null }>("/me")
+      .then((me) => {
+        const name = me.fullName?.trim() || me.email || "Stock Manager";
+        const initials = name
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() ?? "")
+          .join("") || "SM";
+        setUserProfile({ name, email: me.email ?? "", initials });
+      })
+      .catch(() => {});
+
+    void exceptionsApi
+      .list({ status: "UNRESOLVED", take: 6 })
+      .then((list) => {
+        setNotificationsList(
+          list.map((ex) => ({
+            id: ex.id,
+            time: new Date(ex.detectedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            title: ex.title,
+            desc: ex.details ?? `${ex.type.replaceAll("_", " ")} · ${ex.status}`,
+            unread: true,
+            type: ex.severity === "CRITICAL" || ex.severity === "HIGH" ? "critical" : "warning",
+            href: "/workspace/stock/exceptions",
+          })),
+        );
+      })
+      .catch(() => {});
+  }, []);
+
+  // Live debounced SKU search against /staff/warehouse/inventory
+  useEffect(() => {
+    const q = search.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void warehouseApi
+        .inventory({ q, pageSize: 8 })
+        .then((res) => {
+          setSearchResults(
+            res.rows.map((r) => ({
+              title: `${r.productName} (${r.variantName})`,
+              category: r.brandName ?? "Warehouse SKU",
+              skuOrCode: r.sku,
+              href: `/workspace/stock/lots?sku=${encodeURIComponent(r.sku)}`,
+              badge: r.state === "OUT" ? "Out of Stock" : r.state === "LOW" ? "Low Stock" : `${r.available} Avail`,
+            })),
+          );
+        })
+        .catch(() => {});
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   // Close popups on click outside
   useEffect(() => {
@@ -107,20 +132,21 @@ export function StockTopbar() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const filteredSearch = SEARCH_DATABASE.filter((item) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return false;
-    return (
-      item.title.toLowerCase().includes(q) ||
-      item.skuOrCode.toLowerCase().includes(q) ||
-      item.category.toLowerCase().includes(q)
-    );
-  });
+  const filteredSearch = searchResults;
 
   const unreadCount = notificationsList.filter((n) => n.unread).length;
 
   const markAllRead = () => {
     setNotificationsList((prev) => prev.map((n) => ({ ...n, unread: false })));
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await createClient().auth.signOut();
+    } catch {
+      // ignore if already signed out
+    }
+    router.push("/login");
   };
 
   return (
@@ -482,9 +508,13 @@ export function StockTopbar() {
               display: "flex", alignItems: "center", justifyContent: "center",
               fontSize: 11, fontWeight: 800, color: "#fff", flexShrink: 0,
             }}
-          >RP</div>
+          >
+            {userProfile.initials}
+          </div>
           <div>
-            <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.15 }}>Rajan P.</div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.15 }}>
+              {userProfile.name}
+            </div>
             <div style={{ fontSize: 10.5, color: "var(--text-muted)", lineHeight: 1.15 }}>Stock Manager</div>
           </div>
         </div>
@@ -499,15 +529,14 @@ export function StockTopbar() {
             }}
           >
             <div style={{ padding: "10px 16px", borderBottom: "1px solid var(--border-subtle)" }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)" }}>Rajan Perera</div>
-              <div style={{ fontSize: 13, color: "var(--text-muted)" }}>EMP#BOS-104</div>
-              <div style={{ fontSize: 12, color: "var(--accent-teal)", marginTop: 3 }}>STOCK_MANAGER</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)" }}>{userProfile.name}</div>
+              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{userProfile.email}</div>
+              <div style={{ fontSize: 11.5, color: "var(--accent-teal)", marginTop: 3 }}>STOCK_MANAGER</div>
             </div>
 
             <button
-              onClick={() => {
-                router.push("/login");
-              }}
+              type="button"
+              onClick={() => void handleSignOut()}
               style={{
                 width: "100%", textAlign: "left", padding: "11px 16px",
                 background: "transparent", border: "none",
