@@ -58,8 +58,8 @@
   --shadow-card:     0 2px 8px rgba(15, 23, 42, 0.06);
   --shadow-panel:    0 8px 24px rgba(15, 23, 42, 0.08);
 
-  --sidebar-width:   240px;
-  --topbar-height:   52px;
+  --sidebar-width:   64px;
+  --topbar-height:   48px;
 }
 
 [data-theme="dark"] {
@@ -119,8 +119,8 @@
   --shadow-card:     0 4px 20px rgba(0, 0, 0, 0.4);
   --shadow-panel:    0 8px 30px rgba(0, 0, 0, 0.5);
 
-  --sidebar-width:   240px;
-  --topbar-height:   52px;
+  --sidebar-width:   64px;
+  --topbar-height:   48px;
 }
 
 /* ── Reset & Base ─────────────────────────────────────── */
@@ -326,8 +326,8 @@ body {
 
 /* ── Split Layout Right Panel ─────────────────────────── */
 .split-panel {
-  width: 440px;
-  min-width: 440px;
+  width: 390px;
+  min-width: 360px;
   background: var(--bg-panel);
   border-left: 1px solid var(--border);
   box-shadow: var(--shadow-panel);
@@ -396,7 +396,7 @@ body {
   flex-wrap: wrap;
 }
 
-@media (max-width: 1600px) {
+@media (max-width: 1080px) {
   .sm-page-split {
     flex-direction: column !important;
     overflow-x: hidden !important;
@@ -405,33 +405,33 @@ body {
   .sm-list-panel {
     flex: 0 0 auto !important;
     width: 100%;
-    max-height: 52vh;
-    min-height: 300px;
+    max-height: none;
+    min-height: 320px;
   }
   .sm-side-panel {
     flex: 0 0 auto !important;
     width: 100% !important;
     min-width: 0 !important;
     max-width: 100% !important;
-    max-height: 68vh;
+    max-height: none;
     border-left: 0 !important;
     border-top: 1px solid var(--border);
   }
   .sm-inventory-split .sm-list-panel {
-    max-height: 60vh;
+    max-height: none;
   }
   .sm-preparation-split .sm-order-list {
     flex: 0 0 auto !important;
     width: 100%;
-    max-height: 38vh;
-    min-height: 220px;
+    max-height: none;
+    min-height: 280px;
     border-right: 0 !important;
     border-bottom: 1px solid var(--border);
   }
   .sm-preparation-detail {
     flex: 0 0 auto !important;
     min-width: 0;
-    min-height: 680px;
+    min-height: 520px;
     overflow: visible !important;
     padding: 16px !important;
   }

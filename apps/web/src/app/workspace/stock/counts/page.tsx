@@ -186,6 +186,7 @@ export default function StockCountsPage() {
   const [addSkuCode, setAddSkuCode] = useState(WAREHOUSE_CATALOG_SNAPSHOT[0].sku);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showEvidenceModal, setShowEvidenceModal] = useState(false);
+  const [showAuditMetrics, setShowAuditMetrics] = useState(false);
 
   const activeCountBatches = batches.filter((b) => b.status === "Active Counting");
   const submittedBatches = batches.filter((b) => b.status === "Submitted for Approval");
@@ -287,7 +288,7 @@ export default function StockCountsPage() {
     e.preventDefault();
     if (selectedSkus.length === 0) return;
 
-    const weekNum = 43 + batches.length - INITIAL_BATCHES.length;
+    const weekNum = 44 + batches.length - INITIAL_BATCHES.length;
     const batchId = `CNT-2024-W${weekNum}`;
     const batchNo = `#${batchId}`;
     const preset = SCOPE_PRESETS[scopeIdx];
@@ -421,95 +422,103 @@ export default function StockCountsPage() {
         </div>
       )}
 
-      {/* ── Page Header ─────────────────────────────── */}
+      {/* ── Compact Page Header with Progressive Disclosure ── */}
       <div className="sm-page-header" style={{
-        padding: "14px 20px 12px",
+        padding: "10px 18px",
         borderBottom: "1px solid var(--border)",
         background: "var(--bg-surface)",
         flexShrink: 0,
       }}>
-        {/* Breadcrumb */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-          <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600, letterSpacing: "0.05em" }}>WAREHOUSE PROTOCOL • HUB WH01</span>
-          <span style={{ color: "var(--border-bright)" }}>›</span>
-          <span style={{ fontSize: 11, color: "var(--accent-teal)", fontWeight: 600 }}>Cycle Audit Module • SYS-REF: AUD-REC-2024</span>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-              <span style={{ display: "flex", alignItems: "center", gap: 5, background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 6, padding: "2px 8px" }}>
-                <span className="live-dot" style={{ width: 6, height: 6 }} />
-                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-teal)" }}>Cycle Audit Module</span>
-              </span>
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>SYS-REF: AUD-REC-2024</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
+              <span style={{ fontSize: 10.5, color: "var(--text-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>HUB WH01</span>
+              <span style={{ color: "var(--border-bright)" }}>›</span>
+              <span style={{ fontSize: 10.5, color: "var(--accent-teal)", fontWeight: 700 }}>CYCLE AUDIT MODULE</span>
             </div>
-            <h1 style={{ fontSize: 22, fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em", marginBottom: 2 }}>
+            <h1 style={{ fontSize: 20, fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
               Physical Stock Count &amp; Reconciliation
             </h1>
-            <p style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-              Verify physical floor inventory against WMS system snapshots and submit discrepancy reconciliations for Main Owner authorization.
-            </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-teal"
-            onClick={() => setShowNewBatchModal(true)}
-            style={{ padding: "8px 14px" }}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <circle cx="12" cy="12" r="10"/><path d="M12 8v8m-4-4h8"/>
-            </svg>
-            + Start New Count Batch
-          </button>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{
+              fontSize: 11.5, fontWeight: 700, padding: "5px 10px", borderRadius: 7,
+              background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-secondary)",
+            }}>
+              Active: {activeCountBatches.length} • Pending Owner:{" "}
+              <strong style={{ color: "var(--status-red)" }}>{submittedBatches.length}</strong> • Batch Delta:{" "}
+              <strong style={{ color: netFloorDelta === 0 ? "var(--status-green)" : "var(--status-red)" }}>
+                {netFloorDelta > 0 ? `+${netFloorDelta}` : netFloorDelta} Btls
+              </strong>
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setShowAuditMetrics((prev) => !prev)}
+              style={{ padding: "5px 10px", fontSize: 11 }}
+            >
+              {showAuditMetrics ? "Hide Metrics ▴" : "Audit Summary ▾"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-teal"
+              onClick={() => setShowNewBatchModal(true)}
+              style={{ padding: "6px 12px" }}
+            >
+              + Start New Count Batch
+            </button>
+          </div>
         </div>
 
-        {/* ── Stat tiles ───────────────────────────── */}
-        <div className="sm-kpi-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 12, marginTop: 14 }}>
-          {[
-            {
-              label: "Active Floor Counts",
-              value: `${activeCountBatches.length + submittedBatches.length}`.padStart(2, "0"),
-              sub: "Batches",
-              subsub: `• ${activeCountBatches.length} In Counting • ${submittedBatches.length} Submitted`,
-              color: "var(--text-primary)",
-            },
-            {
-              label: "Pending Owner Approval",
-              value: `${submittedBatches.length}`.padStart(2, "0"),
-              sub: submittedBatches.length === 1 ? "Batch" : "Batches",
-              subsub: `${submittedBatches[0]?.batchNo ?? "None"} • Discrepancy Review`,
-              color: "var(--status-red)",
-              alert: submittedBatches.length > 0,
-            },
-            {
-              label: "Reconciled This Month",
-              value: `${13 + completedBatches.length}`,
-              sub: "Batches",
-              subsub: "99.8% Floor-to-System Accuracy",
-              color: "var(--accent-teal)",
-            },
-            {
-              label: "Batch Variance (Selected)",
-              value: netFloorDelta > 0 ? `+${netFloorDelta}` : `${netFloorDelta}`,
-              sub: "Bottles",
-              subsub: `Wholesale Impact: LKR ${(Math.abs(netFloorDelta) * 1850).toLocaleString()}.00`,
-              color: netFloorDelta === 0 ? "var(--status-green)" : "var(--status-red)",
-            },
-          ].map((s) => (
-            <div key={s.label} className="stat-card" style={{ padding: "14px 16px" }}>
-              <div className="stat-card-label">{s.label}</div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 4 }}>
-                <span style={{ fontSize: 28, fontWeight: 800, color: s.color, lineHeight: 1 }}>{s.value}</span>
-                <span style={{ fontSize: 12.5, color: "var(--text-muted)", fontWeight: 500 }}>{s.sub}</span>
+        {/* Collapsible Stat Tiles */}
+        {showAuditMetrics && (
+          <div className="sm-kpi-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10, marginTop: 10 }}>
+            {[
+              {
+                label: "Active Floor Counts",
+                value: `${activeCountBatches.length + submittedBatches.length}`.padStart(2, "0"),
+                sub: "Batches",
+                subsub: `• ${activeCountBatches.length} In Counting • ${submittedBatches.length} Submitted`,
+                color: "var(--text-primary)",
+              },
+              {
+                label: "Pending Owner Approval",
+                value: `${submittedBatches.length}`.padStart(2, "0"),
+                sub: submittedBatches.length === 1 ? "Batch" : "Batches",
+                subsub: `${submittedBatches[0]?.batchNo ?? "None"} • Discrepancy Review`,
+                color: "var(--status-red)",
+                alert: submittedBatches.length > 0,
+              },
+              {
+                label: "Reconciled This Month",
+                value: `${13 + completedBatches.length}`,
+                sub: "Batches",
+                subsub: "99.8% Floor-to-System Accuracy",
+                color: "var(--accent-teal)",
+              },
+              {
+                label: "Batch Variance (Selected)",
+                value: netFloorDelta > 0 ? `+${netFloorDelta}` : `${netFloorDelta}`,
+                sub: "Bottles",
+                subsub: `Wholesale Impact: LKR ${(Math.abs(netFloorDelta) * 1850).toLocaleString()}.00`,
+                color: netFloorDelta === 0 ? "var(--status-green)" : "var(--status-red)",
+              },
+            ].map((s) => (
+              <div key={s.label} className="stat-card" style={{ padding: "11px 14px" }}>
+                <div className="stat-card-label">{s.label}</div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 3 }}>
+                  <span style={{ fontSize: 24, fontWeight: 800, color: s.color, lineHeight: 1 }}>{s.value}</span>
+                  <span style={{ fontSize: 12, color: "var(--text-muted)", fontWeight: 500 }}>{s.sub}</span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 4 }}>
+                  {s.alert && <span style={{ fontSize: 11, color: "var(--status-red)" }}>⚠</span>}
+                  <span style={{ fontSize: 10.5, color: s.alert ? "var(--status-red)" : "var(--text-muted)" }}>{s.subsub}</span>
+                </div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 5 }}>
-                {s.alert && <span style={{ fontSize: 12, color: "var(--status-red)" }}>⚠</span>}
-                <span style={{ fontSize: 10.5, color: s.alert ? "var(--status-red)" : "var(--text-muted)" }}>{s.subsub}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ── Body ────────────────────────────────────── */}
@@ -551,50 +560,41 @@ export default function StockCountsPage() {
             </div>
           </div>
 
-          {/* Batch selector pills when multiple batches match tab */}
-          {matchingBatches.length > 1 && (
-            <div style={{
-              padding: "8px 16px 0", background: "var(--bg-sidebar)",
-              display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap",
-            }}>
-              <span style={{ fontSize: 10.5, color: "#94a3b8", fontWeight: 700 }}>Select Batch:</span>
-              {matchingBatches.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => setSelectedBatchId(b.id)}
-                  style={{
-                    padding: "3px 9px", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer",
-                    background: selectedBatch.id === b.id ? "var(--accent-teal)" : "rgba(255,255,255,0.08)",
-                    color: "#ffffff",
-                    border: `1px solid ${selectedBatch.id === b.id ? "var(--accent-teal)" : "rgba(255,255,255,0.15)"}`,
-                  }}
-                >
-                  {b.batchNo} ({b.status})
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Batch card */}
-          <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", background: "var(--bg-sidebar)", flexShrink: 0 }}>
+          {/* Batch card with inline switcher when multiple batches match tab */}
+          <div style={{ padding: "10px 16px", borderBottom: "1px solid var(--border)", background: "var(--bg-sidebar)", flexShrink: 0 }}>
             <div style={{
               background: "var(--bg-card)", border: "1px solid var(--border-bright)",
-              borderRadius: 10, padding: "12px 14px",
+              borderRadius: 10, padding: "10px 14px",
               display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap",
             }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{
-                  width: 36, height: 36, background: "var(--bg-input)",
+                  width: 34, height: 34, background: "var(--bg-input)",
                   borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
                 }}>
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--accent-teal)" strokeWidth="2" strokeLinecap="round">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-teal)" strokeWidth="2" strokeLinecap="round">
                     <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 4 0H9z"/>
                   </svg>
                 </div>
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 14, fontWeight: 800, color: "var(--text-primary)" }}>Batch {selectedBatch.batchNo}</span>
+                    {matchingBatches.length > 1 ? (
+                      <select
+                        aria-label="Switch batch"
+                        value={selectedBatch.id}
+                        onChange={(e) => setSelectedBatchId(e.target.value)}
+                        className="input-base"
+                        style={{ fontSize: 13, fontWeight: 800, padding: "3px 8px" }}
+                      >
+                        {matchingBatches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            Batch {b.batchNo} ({b.status})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span style={{ fontSize: 14, fontWeight: 800, color: "var(--text-primary)" }}>Batch {selectedBatch.batchNo}</span>
+                    )}
                     <span style={{
                       background: "#14b8a620", border: "1px solid #14b8a640",
                       color: "var(--accent-teal)", fontSize: 10.5, fontWeight: 700,

@@ -334,6 +334,7 @@ export default function StockReturnsPage() {
   const [draftAlloc, setDraftAlloc] = useState<AllocationSplit>(INITIAL_RMAS[0].allocation);
   const [notice, setNotice] = useState("");
   const [panelFlash, setPanelFlash] = useState(false);
+  const [showOverview, setShowOverview] = useState(false);
 
   const sidePanelRef = useRef<HTMLDivElement>(null);
   const queueTopRef = useRef<HTMLDivElement>(null);
@@ -450,93 +451,98 @@ export default function StockReturnsPage() {
         </div>
       )}
 
-      {/* ── Page Header ─────────────────────────────── */}
+      {/* ── Compact Page Header with Expandable Metrics ── */}
       <div className="sm-page-header" style={{
-        padding: "14px 20px 12px",
+        padding: "10px 18px",
         borderBottom: "1px solid var(--border)",
         background: "var(--bg-surface)",
         flexShrink: 0,
       }}>
-        {/* Breadcrumb */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-          <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600, letterSpacing: "0.05em" }}>WAREHOUSE PROTOCOL • HUB WH01</span>
-          <span style={{ color: "var(--border-bright)" }}>›</span>
-          <span style={{ fontSize: 11, color: "var(--accent-amber)", fontWeight: 600 }}>REVERSE LOGISTICS</span>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div>
-            <h1 style={{ fontSize: 22, fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em", marginBottom: 4 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
+              <span style={{ fontSize: 10.5, color: "var(--text-muted)", fontWeight: 700, letterSpacing: "0.05em" }}>HUB WH01</span>
+              <span style={{ color: "var(--border-bright)" }}>›</span>
+              <span style={{ fontSize: 10.5, color: "var(--accent-amber)", fontWeight: 700 }}>REVERSE LOGISTICS</span>
+            </div>
+            <h1 style={{ fontSize: 20, fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
               Customer Returns &amp; Stock Classification
             </h1>
-            <p style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-              Verify QC-inspected customer returns and systematically classify received units into Restock, Quarantine, or Damaged channels.
-            </p>
           </div>
-          {/* Alert badges */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
-            <div style={{
-              display: "flex", alignItems: "center", gap: 7,
-              background: "#7f1d1d20", border: "1px solid #ef444430",
-              borderRadius: 8, padding: "6px 12px",
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{
+              display: "inline-flex", alignItems: "center", gap: 6,
+              background: "#7f1d1d20", border: "1px solid #ef444435",
+              borderRadius: 7, padding: "5px 10px", fontSize: 11.5, fontWeight: 800, color: "var(--status-red)",
             }}>
-              <span style={{ fontSize: 11, color: "var(--status-red)", fontWeight: 700 }}>⚠ AWAITING STOCK ACTION</span>
-              <span style={{ fontSize: 13, fontWeight: 800, color: "var(--status-red)" }}>
-                {awaitingStockList.length} Returns ({awaitingUnitsTotal} Units)
-              </span>
-            </div>
-            <div style={{ display: "flex", gap: 6 }}>
+              ⚠ {awaitingStockList.length} Awaiting Stock ({awaitingUnitsTotal} Units)
+            </span>
+            <span style={{
+              fontSize: 11, fontWeight: 700, padding: "5px 9px", borderRadius: 7,
+              background: "#064e3b20", border: "1px solid #10b98130", color: "var(--status-green)",
+            }}>
+              ✓ QC &amp; Finance Verified
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setShowOverview((prev) => !prev)}
+              style={{ padding: "5px 10px", fontSize: 11 }}
+            >
+              {showOverview ? "Hide Overview ▴" : "Pipeline & Rules ▾"}
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible Pipeline Cards & Compliance Notes */}
+        {showOverview && (
+          <div style={{ marginTop: 12 }}>
+            <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
               <div style={{
                 display: "flex", alignItems: "center", gap: 6,
                 background: "#064e3b20", border: "1px solid #10b98130",
-                borderRadius: 8, padding: "5px 10px", flex: 1,
+                borderRadius: 8, padding: "5px 10px", fontSize: 11, color: "var(--status-green)", fontWeight: 600,
               }}>
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--status-green)" strokeWidth="3">
-                  <path d="M20 6L9 17l-5-5"/>
-                </svg>
-                <span style={{ fontSize: 11, color: "var(--status-green)", fontWeight: 600 }}>QC VERIFIED 100% (Action Queue)</span>
+                ✓ QC VERIFIED 100% (Action Queue)
               </div>
               <div style={{
                 display: "flex", alignItems: "center", gap: 6,
                 background: "#71350020", border: "1px solid #eab30830",
-                borderRadius: 8, padding: "5px 10px", flex: 1,
+                borderRadius: 8, padding: "5px 10px", fontSize: 11, color: "var(--status-yellow)", fontWeight: 600,
               }}>
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--status-yellow)" strokeWidth="3">
-                  <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
-                </svg>
-                <span style={{ fontSize: 11, color: "var(--status-yellow)", fontWeight: 600 }}>ACCOUNTANT SIGN-OFF Required Prior Intake</span>
+                ACCOUNTANT SIGN-OFF Required Prior Intake
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* ── Pipeline tabs ───────────────────────── */}
-        <div className="sm-kpi-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8, marginTop: 14 }}>
-          {pipelineCards.map((tab, i) => (
-            <button
-              key={tab.label}
-              onClick={() => {
-                setActivePipeline(i);
-                setActiveSubTab(i === 0 ? 0 : i === 1 ? 2 : i === 2 ? 1 : 4);
-              }}
-              style={{
-                background: activePipeline === i ? "#14b8a615" : "var(--bg-card)",
-                border: `1px solid ${activePipeline === i ? "var(--accent-teal)" : "var(--border)"}`,
-                borderRadius: 9, padding: "10px 12px",
-                cursor: "pointer", textAlign: "left", transition: "all 0.15s",
-              }}
-            >
-              <div style={{ fontSize: 24, fontWeight: 800, color: activePipeline === i ? "var(--accent-teal)" : "var(--text-primary)", lineHeight: 1 }}>
-                {tab.count}
-              </div>
-              <div style={{ fontSize: 11, color: activePipeline === i ? "var(--accent-teal)" : "var(--text-muted)", marginTop: 3, fontWeight: 500, lineHeight: 1.3 }}>
-                {tab.label}
-                {tab.alert && <span style={{ color: "var(--status-red)", marginLeft: 4 }}>● Requires Stock Manager Action</span>}
-                {!tab.alert && tab.sub && <span style={{ display: "block", fontSize: 10, opacity: 0.8 }}>{tab.sub}</span>}
-              </div>
-            </button>
-          ))}
-        </div>
+            <div className="sm-kpi-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
+              {pipelineCards.map((tab, i) => (
+                <button
+                  key={tab.label}
+                  onClick={() => {
+                    setActivePipeline(i);
+                    setActiveSubTab(i === 0 ? 0 : i === 1 ? 2 : i === 2 ? 1 : 4);
+                  }}
+                  style={{
+                    background: activePipeline === i ? "#14b8a615" : "var(--bg-card)",
+                    border: `1px solid ${activePipeline === i ? "var(--accent-teal)" : "var(--border)"}`,
+                    borderRadius: 9, padding: "9px 12px",
+                    cursor: "pointer", textAlign: "left", transition: "all 0.15s",
+                  }}
+                >
+                  <div style={{ fontSize: 22, fontWeight: 800, color: activePipeline === i ? "var(--accent-teal)" : "var(--text-primary)", lineHeight: 1 }}>
+                    {tab.count}
+                  </div>
+                  <div style={{ fontSize: 11, color: activePipeline === i ? "var(--accent-teal)" : "var(--text-muted)", marginTop: 3, fontWeight: 500, lineHeight: 1.3 }}>
+                    {tab.label}
+                    {tab.alert && <span style={{ color: "var(--status-red)", marginLeft: 4 }}>● Action Required</span>}
+                    {!tab.alert && tab.sub && <span style={{ display: "block", fontSize: 10, opacity: 0.8 }}>{tab.sub}</span>}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── Body ────────────────────────────────────── */}

@@ -1,10 +1,11 @@
 ﻿"use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const Icon = ({ d, size = 16 }: { d: string; size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+const Icon = ({ d, size = 18 }: { d: string; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round">
     <path d={d} />
   </svg>
 );
@@ -20,8 +21,6 @@ const ICONS = {
   layers:     "M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5",
   barChart:   "M18 20V10 M12 20V4 M6 20v-6",
   clock:      "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-6v-4l3-3",
-  target:     "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-6a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 0v0",
-  trendUp:    "M23 6l-9.5 9.5-5-5L1 18 M17 6h6v6",
   alert:      "M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z",
 };
 
@@ -43,13 +42,22 @@ const OPS_NAV: NavItem[] = [
 ];
 
 const REPORT_NAV: NavItem[] = [
-  { label: "Reports & Analytics",       href: "/workspace/stock/reports",     iconPath: ICONS.barChart },
-  { label: "Stock Activity History",    href: "/workspace/stock/activity",    iconPath: ICONS.clock    },
-  { label: "Stock Exceptions",          href: "/workspace/stock/exceptions",  iconPath: ICONS.alert    },
+  { label: "Reports & Analytics",    href: "/workspace/stock/reports",     iconPath: ICONS.barChart },
+  { label: "Stock Activity History", href: "/workspace/stock/activity",    iconPath: ICONS.clock    },
+  { label: "Stock Exceptions",       href: "/workspace/stock/exceptions",  iconPath: ICONS.alert    },
 ];
 
+/**
+ * Collapsible Icon-Rail Sidebar for the Stock Manager workspace.
+ * Defaults to a 64px icon rail so main operational tables gain +176px width,
+ * and smoothly expands to 240px on mouse hover (or when pinned open).
+ */
 export function StockSidebar() {
   const pathname = usePathname();
+  const [hovered, setHovered] = useState(false);
+  const [pinned, setPinned] = useState(false);
+
+  const expanded = hovered || pinned;
 
   const isActive = (href: string) => {
     if (href === "/workspace/stock") return pathname === "/workspace/stock";
@@ -57,108 +65,221 @@ export function StockSidebar() {
   };
 
   return (
-    <aside
+    /* Outer spacer keeps a steady width in flex flow so hovering never causes table jitter */
+    <div
       style={{
-        width: "var(--sidebar-width)",
-        minWidth: "var(--sidebar-width)",
+        width: pinned ? 240 : 64,
+        minWidth: pinned ? 240 : 64,
         height: "100%",
-        background: "var(--bg-sidebar)",
-        borderRight: "1px solid rgba(255, 255, 255, 0.08)",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
+        position: "relative",
+        flexShrink: 0,
+        zIndex: 60,
+        transition: "width 0.2s ease, min-width 0.2s ease",
       }}
     >
-      {/* ------ Brand Header ------------------------------------------------------------------------------------------ */}
-      <div
+      <aside
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
         style={{
-          padding: "16px 16px 12px",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-          flexShrink: 0,
+          position: pinned ? "relative" : "absolute",
+          top: 0,
+          left: 0,
+          bottom: 0,
+          width: expanded ? 240 : 64,
+          height: "100%",
+          background: "var(--bg-sidebar)",
+          borderRight: "1px solid rgba(255, 255, 255, 0.08)",
+          boxShadow: expanded && !pinned ? "8px 0 28px rgba(2, 6, 23, 0.45)" : "none",
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+          transition: "width 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-          <div
-            style={{
-              width: 34, height: 34, borderRadius: 8,
-              background: "linear-gradient(135deg, #0d9488, #0284c7)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              flexShrink: 0,
-              boxShadow: "0 0 12px rgba(13, 148, 136, 0.4)",
-            }}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-          </div>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 900, color: "#ffffff", letterSpacing: "0.02em" }}>
-              BOSSONE<span style={{ color: "#38bdf8" }}>.LK</span>
+        {/* Brand Header */}
+        <div
+          style={{
+            padding: expanded ? "14px 14px 12px" : "14px 0 12px",
+            borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: expanded ? "space-between" : "center",
+            gap: 8,
+            minHeight: 62,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 8,
+                background: "linear-gradient(135deg, #0d9488, #0284c7)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+                boxShadow: "0 0 12px rgba(13, 148, 136, 0.4)",
+              }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"
+                  stroke="white"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
-            <div style={{ fontSize: 9.5, fontWeight: 700, color: "#94a3b8", letterSpacing: "0.12em", textTransform: "uppercase" }}>
-              STOCK MANAGER
-            </div>
+
+            {expanded && (
+              <div style={{ whiteSpace: "nowrap" }}>
+                <div style={{ fontSize: 15, fontWeight: 900, color: "#ffffff", letterSpacing: "0.02em" }}>
+                  BOSSONE<span style={{ color: "#38bdf8" }}>.LK</span>
+                </div>
+                <div style={{ fontSize: 9.5, fontWeight: 700, color: "#94a3b8", letterSpacing: "0.12em", textTransform: "uppercase" }}>
+                  STOCK MANAGER
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </div>
 
-      {/* ------ Navigation Items --------------------------------------------------------------------------------- */}
-      <div style={{ flex: 1, overflowY: "auto", padding: "8px 0" }}>
-        <div style={{
-          fontSize: 10, fontWeight: 800, letterSpacing: "0.12em",
-          textTransform: "uppercase", color: "#64748b",
-          padding: "8px 16px 4px",
-        }}>
-          OPERATIONS
+          {expanded && (
+            <button
+              type="button"
+              onClick={() => setPinned((p) => !p)}
+              title={pinned ? "Collapse to icon rail" : "Pin sidebar open"}
+              aria-label={pinned ? "Collapse sidebar" : "Pin sidebar open"}
+              style={{
+                background: pinned ? "rgba(56, 189, 248, 0.16)" : "rgba(255, 255, 255, 0.06)",
+                border: `1px solid ${pinned ? "rgba(56, 189, 248, 0.4)" : "rgba(255, 255, 255, 0.1)"}`,
+                color: pinned ? "#38bdf8" : "#94a3b8",
+                borderRadius: 6,
+                width: 26,
+                height: 26,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                flexShrink: 0,
+                fontSize: 11,
+              }}
+            >
+              {pinned ? "⇤" : "⇥"}
+            </button>
+          )}
         </div>
-        {OPS_NAV.map((item) => {
-          const active = isActive(item.href);
-          return (
-            <Link key={item.href} href={item.href} className={`nav-item ${active ? "active" : ""}`}>
-              <Icon d={item.iconPath} size={16} />
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
 
-        <div style={{
-          fontSize: 10, fontWeight: 800, letterSpacing: "0.12em",
-          textTransform: "uppercase", color: "#64748b",
-          padding: "16px 16px 4px",
-        }}>
-          REPORTS &amp; AUDITS
-        </div>
-        {REPORT_NAV.map((item) => {
-          const active = isActive(item.href);
-          return (
-            <Link key={item.href} href={item.href} className={`nav-item ${active ? "active" : ""}`}>
-              <Icon d={item.iconPath} size={16} />
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
-      </div>
+        {/* Navigation Links */}
+        <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "8px 0" }}>
+          {expanded ? (
+            <div style={{
+              fontSize: 10, fontWeight: 800, letterSpacing: "0.12em",
+              textTransform: "uppercase", color: "#64748b",
+              padding: "8px 16px 4px", whiteSpace: "nowrap",
+            }}>
+              OPERATIONS
+            </div>
+          ) : (
+            <div style={{ height: 1, background: "rgba(255,255,255,0.06)", margin: "4px 14px 8px" }} />
+          )}
 
-      {/* ------ Active Hub Footer ------------------------------------------------------------------------------ */}
-      <div
-        style={{
-          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-          padding: "12px 16px",
-          flexShrink: 0,
-          background: "rgba(0, 0, 0, 0.2)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-          <span className="live-dot" />
-          <span style={{ fontSize: 10.5, fontWeight: 800, color: "#94a3b8", letterSpacing: "0.08em" }}>ACTIVE HUB</span>
+          {OPS_NAV.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={!expanded ? item.label : undefined}
+                className={`nav-item ${active ? "active" : ""}`}
+                style={{
+                  justifyContent: expanded ? "flex-start" : "center",
+                  padding: expanded ? (active ? "8px 14px 8px 11px" : "8px 14px") : "9px 0",
+                  margin: expanded ? "2px 10px" : "3px 8px",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span style={{ display: "inline-flex", flexShrink: 0 }}>
+                  <Icon d={item.iconPath} size={17} />
+                </span>
+                {expanded && <span>{item.label}</span>}
+              </Link>
+            );
+          })}
+
+          {expanded ? (
+            <div style={{
+              fontSize: 10, fontWeight: 800, letterSpacing: "0.12em",
+              textTransform: "uppercase", color: "#64748b",
+              padding: "14px 16px 4px", whiteSpace: "nowrap",
+            }}>
+              REPORTS &amp; AUDITS
+            </div>
+          ) : (
+            <div style={{ height: 1, background: "rgba(255,255,255,0.08)", margin: "10px 14px" }} />
+          )}
+
+          {REPORT_NAV.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={!expanded ? item.label : undefined}
+                className={`nav-item ${active ? "active" : ""}`}
+                style={{
+                  justifyContent: expanded ? "flex-start" : "center",
+                  padding: expanded ? (active ? "8px 14px 8px 11px" : "8px 14px") : "9px 0",
+                  margin: expanded ? "2px 10px" : "3px 8px",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span style={{ display: "inline-flex", flexShrink: 0 }}>
+                  <Icon d={item.iconPath} size={17} />
+                </span>
+                {expanded && <span>{item.label}</span>}
+              </Link>
+            );
+          })}
         </div>
-        <div style={{ fontSize: 12.5, fontWeight: 700, color: "#38bdf8" }}>Colombo Central DC • WH01</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
-          <span style={{ fontSize: 11, color: "#4ade80" }}>• Telemetry Online</span>
-          <span style={{ fontSize: 11, color: "#94a3b8" }}>99.98%</span>
+
+        {/* Active Hub Footer: compact dot when collapsed, full hub status on hover */}
+        <div
+          style={{
+            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+            padding: expanded ? "12px 16px" : "12px 0",
+            flexShrink: 0,
+            background: "rgba(0, 0, 0, 0.2)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: expanded ? "flex-start" : "center",
+            justifyContent: "center",
+          }}
+          title={!expanded ? "Active Hub: Colombo Central DC • WH01 (Telemetry Online 99.98%)" : undefined}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: expanded ? 4 : 0 }}>
+            <span className="live-dot" />
+            {expanded && (
+              <span style={{ fontSize: 10.5, fontWeight: 800, color: "#94a3b8", letterSpacing: "0.08em", whiteSpace: "nowrap" }}>
+                ACTIVE HUB
+              </span>
+            )}
+          </div>
+          {expanded && (
+            <>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "#38bdf8", whiteSpace: "nowrap" }}>
+                Colombo Central DC • WH01
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, whiteSpace: "nowrap" }}>
+                <span style={{ fontSize: 11, color: "#4ade80" }}>• Telemetry Online</span>
+                <span style={{ fontSize: 11, color: "#94a3b8" }}>99.98%</span>
+              </div>
+            </>
+          )}
         </div>
-      </div>
-    </aside>
+      </aside>
+    </div>
   );
 }
-

@@ -1,16 +1,16 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import Link from "next/link";
 
 export default function OrderPreparationPage() {
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState("All (4)");
-  const [selectedOrderIndex, setSelectedOrderIndex] = useState(0);
+  const [selectedOrderIndex, setSelectedOrderIndex] = useState<number | null>(null);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const [handedOff, setHandedOff] = useState(false);
   const [orderSearch, setOrderSearch] = useState("");
+  const [showStationMeta, setShowStationMeta] = useState(false);
 
   // Verification state for checklist items
   const [verifiedLines, setVerifiedLines] = useState<{ [key: string]: boolean }>({
@@ -108,14 +108,10 @@ export default function OrderPreparationPage() {
     },
   ];
 
-  const currentOrder = orders[selectedOrderIndex];
-
-  useEffect(() => {
-    const requestedOrder = searchParams.get("order")?.replace(/^#/, "");
-    if (!requestedOrder) return;
-    const index = orders.findIndex((order) => order.id === requestedOrder);
-    if (index >= 0) setSelectedOrderIndex(index);
-  }, [searchParams]);
+  const requestedOrder = searchParams.get("order")?.replace(/^#/, "");
+  const queryOrderIndex = requestedOrder ? orders.findIndex((order) => order.id === requestedOrder) : -1;
+  const resolvedOrderIndex = selectedOrderIndex ?? (queryOrderIndex >= 0 ? queryOrderIndex : 0);
+  const currentOrder = orders[resolvedOrderIndex];
 
   const toggleLineVerified = (lineId: string) => {
     setVerifiedLines((prev) => ({
@@ -138,84 +134,55 @@ export default function OrderPreparationPage() {
   return (
     <div className="sm-page sm-preparation-page" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg-base)" }}>
 
-      {/* ── Page Header ─────────────────────────────── */}
+      {/* ── Compact Page Header + Inline Stepper ─────── */}
       <div className="sm-page-header" style={{
-        padding: "16px 20px 14px",
+        padding: "10px 18px",
         borderBottom: "1px solid var(--border)",
         background: "var(--bg-surface)",
         flexShrink: 0,
       }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "var(--text-muted)" }}>
-            <span>BOSSONE.LK</span>
-            <span>›</span>
-            <span>RESERVATIONS &amp; ORDERS</span>
-            <span>›</span>
-            <span style={{ color: "var(--accent-teal)" }}>ORDER PREPARATION &amp; PACKING</span>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-muted)" }}>
-            <span>📍 ACTIVE WORKSTATION: Dock 02 · Station P-03 (Colombo WH)</span>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div>
-            <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, color: "var(--text-muted)", marginBottom: 2 }}>
+              <span>RESERVATIONS &amp; ORDERS</span>
+              <span>›</span>
+              <span style={{ color: "var(--accent-teal)" }}>ORDER PREPARATION &amp; PACKING</span>
+              <span style={{ marginLeft: 8, fontWeight: 600 }}>• 📍 Dock 02 / Station P-03</span>
+            </div>
+            <h1 style={{ fontSize: 20, fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
               Order Preparation
             </h1>
-            <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 2 }}>
-              Check collected inventory and pack wholesale customer orders.
-            </p>
-          </div>
-        </div>
-
-        {/* ── 4-Step Pipeline Bar (Exact Mockup Match) ── */}
-        <div className="sm-preparation-steps" style={{
-          display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginTop: 14,
-        }}>
-          <div style={{
-            background: "var(--bg-card)", border: "1px solid var(--border)",
-            borderRadius: 8, padding: "10px 12px", display: "flex", alignItems: "center", gap: 8,
-          }}>
-            <span style={{ color: "var(--status-green)", fontWeight: 800, fontSize: 14 }}>✓</span>
-            <div>
-              <div style={{ fontSize: 10, fontWeight: 800, color: "var(--text-muted)" }}>STEP 01</div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-primary)" }}>1. Order Placed</div>
-            </div>
           </div>
 
-          <div style={{
-            background: "var(--bg-card)", border: "1px solid var(--border)",
-            borderRadius: 8, padding: "10px 12px", display: "flex", alignItems: "center", gap: 8,
-          }}>
-            <span style={{ color: "var(--status-green)", fontWeight: 800, fontSize: 14 }}>✓</span>
-            <div>
-              <div style={{ fontSize: 10, fontWeight: 800, color: "var(--text-muted)" }}>STEP 02</div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-primary)" }}>2. Products Collected</div>
-            </div>
-          </div>
-
-          <div style={{
-            background: "#0b1e36", border: "1px solid #38bdf8",
-            borderRadius: 8, padding: "10px 12px", display: "flex", alignItems: "center", gap: 8,
-          }}>
-            <span style={{ color: "#38bdf8", fontWeight: 800, fontSize: 14 }}>📦</span>
-            <div>
-              <div style={{ fontSize: 10, fontWeight: 800, color: "#38bdf8" }}>STEP 03 · ACTIVE NOW</div>
-              <div style={{ fontSize: 12, fontWeight: 800, color: "#ffffff" }}>3. Preparing &amp; Packing</div>
-            </div>
-          </div>
-
-          <div style={{
-            background: "var(--bg-card)", border: "1px solid var(--border)",
-            borderRadius: 8, padding: "10px 12px", display: "flex", alignItems: "center", gap: 8, opacity: 0.6,
-          }}>
-            <span style={{ color: "var(--text-muted)", fontSize: 14 }}>📋</span>
-            <div>
-              <div style={{ fontSize: 10, fontWeight: 800, color: "var(--text-muted)" }}>STEP 04</div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-muted)" }}>4. Quality Check (QC)</div>
-            </div>
+          {/* Sleek single-row 4-step pipeline pills */}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span title="Step 01: Order Placed" style={{
+              fontSize: 11, fontWeight: 700, padding: "4px 9px", borderRadius: 6,
+              background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-secondary)",
+            }}>
+              <span style={{ color: "var(--status-green)", marginRight: 4 }}>✓</span>1. Placed
+            </span>
+            <span style={{ color: "var(--text-muted)", fontSize: 11 }}>›</span>
+            <span title="Step 02: Products Collected" style={{
+              fontSize: 11, fontWeight: 700, padding: "4px 9px", borderRadius: 6,
+              background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-secondary)",
+            }}>
+              <span style={{ color: "var(--status-green)", marginRight: 4 }}>✓</span>2. Collected
+            </span>
+            <span style={{ color: "var(--text-muted)", fontSize: 11 }}>›</span>
+            <span title="Step 03: Preparing & Packing (Active)" style={{
+              fontSize: 11, fontWeight: 800, padding: "4px 10px", borderRadius: 6,
+              background: "#0b1e36", border: "1px solid #38bdf8", color: "#ffffff",
+            }}>
+              <span style={{ color: "#38bdf8", marginRight: 4 }}>●</span>3. Preparing &amp; Packing
+            </span>
+            <span style={{ color: "var(--text-muted)", fontSize: 11 }}>›</span>
+            <span title="Step 04: Quality Check (QC)" style={{
+              fontSize: 11, fontWeight: 600, padding: "4px 9px", borderRadius: 6,
+              background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-muted)", opacity: 0.75,
+            }}>
+              4. QC Check
+            </span>
           </div>
         </div>
       </div>
@@ -236,7 +203,7 @@ export default function OrderPreparationPage() {
       <div className="sm-page-split sm-preparation-split" style={{ flex: 1, display: "flex", overflow: "hidden" }}>
 
         {/* ── Left: Orders Awaiting Preparation ──────── */}
-        <div className="sm-order-list" style={{ flex: "0 0 380px", borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column", background: "var(--bg-surface)" }}>
+        <div className="sm-order-list" style={{ flex: "0 0 320px", borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column", background: "var(--bg-surface)" }}>
           <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -287,7 +254,7 @@ export default function OrderPreparationPage() {
               const matchesSearch = `${ord.orderNo} ${ord.customer} ${ord.hub}`.toLowerCase().includes(orderSearch.toLowerCase());
               const matchesTab = activeTab.startsWith("All") || (activeTab.startsWith("Collected") && ord.badge.includes("Collected")) || (activeTab.startsWith("Shortage") && ord.badge.includes("Shortage"));
               if (!matchesSearch || !matchesTab) return null;
-              const isSelected = selectedOrderIndex === idx;
+              const isSelected = resolvedOrderIndex === idx;
               return (
                 <div
                   key={ord.id}
@@ -334,49 +301,62 @@ export default function OrderPreparationPage() {
         </div>
 
         {/* ── Right: Active Packing Station ─────────── */}
-        <div className="sm-preparation-detail" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", padding: "18px 24px" }}>
-          {/* Header */}
+        <div className="sm-preparation-detail" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", padding: "12px 18px" }}>
+          {/* Compact Order Header with Expandable Station Metadata */}
           <div style={{
             background: "var(--bg-surface)", border: "1px solid var(--border)",
-            borderRadius: 10, padding: "16px", marginBottom: 16,
+            borderRadius: 10, padding: "12px 14px", marginBottom: 12, flexShrink: 0,
           }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 16, fontWeight: 800, color: "var(--text-primary)" }}>
+                    {currentOrder.orderNo} — {currentOrder.customer}
+                  </span>
+                  <span style={{ fontSize: 10, fontWeight: 800, background: "#0b1e36", color: "#38bdf8", padding: "2px 7px", borderRadius: 4 }}>
+                    Priority Dispatch
+                  </span>
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                  {currentOrder.hub} • {currentOrder.time} • <span style={{ color: "var(--status-green)", fontWeight: 700 }}>{currentOrder.rate}</span>
+                </div>
+              </div>
+
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 11, fontWeight: 800, color: "var(--text-muted)", textTransform: "uppercase" }}>ACTIVE PACKING ORDER</span>
-                <span style={{ fontSize: 10.5, fontWeight: 800, background: "#0b1e36", color: "#38bdf8", padding: "2px 8px", borderRadius: 4 }}>
-                  Priority Dispatch
+                <span className="monospace" style={{ fontSize: 11.5, fontWeight: 700, color: "var(--accent-teal)" }}>
+                  📄 {currentOrder.billRef}
                 </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setShowStationMeta((prev) => !prev)}
+                  style={{ padding: "4px 9px", fontSize: 11 }}
+                >
+                  {showStationMeta ? "Hide Details ▴" : "Details ▾"}
+                </button>
               </div>
-              <span className="monospace" style={{ fontSize: 12, fontWeight: 700, color: "var(--accent-teal)" }}>
-                📄 {currentOrder.billRef}
-              </span>
             </div>
 
-            <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-primary)" }}>
-              Order {currentOrder.orderNo} — {currentOrder.customer}
-            </div>
-            <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-              Destination: {currentOrder.hub} · Ordered: {currentOrder.time}
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginTop: 12, fontSize: 11.5 }}>
-              <div>
-                <div style={{ color: "var(--text-muted)" }}>Linked Collection Bill:</div>
-                <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>Ref #{currentOrder.billRef}</div>
+            {showStationMeta && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle)", fontSize: 11.5 }}>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>Linked Collection Bill:</div>
+                  <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>Ref #{currentOrder.billRef}</div>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>Dispatch Wave:</div>
+                  <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{currentOrder.wave}</div>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>Stock Officer:</div>
+                  <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{currentOrder.officer}</div>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>Fulfillment Rate:</div>
+                  <div style={{ fontWeight: 800, color: "var(--status-green)" }}>{currentOrder.rate}</div>
+                </div>
               </div>
-              <div>
-                <div style={{ color: "var(--text-muted)" }}>Dispatch Wave:</div>
-                <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{currentOrder.wave}</div>
-              </div>
-              <div>
-                <div style={{ color: "var(--text-muted)" }}>Stock Officer:</div>
-                <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{currentOrder.officer}</div>
-              </div>
-              <div>
-                <div style={{ color: "var(--text-muted)" }}>Fulfillment Rate:</div>
-                <div style={{ fontWeight: 800, color: "var(--status-green)" }}>{currentOrder.rate}</div>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Product Preparation Table */}

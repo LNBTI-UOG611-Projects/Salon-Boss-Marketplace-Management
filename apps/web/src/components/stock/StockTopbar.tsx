@@ -5,10 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "@/context/ThemeContext";
 
-interface StockTopbarProps {
-  title?: string;
-}
-
 interface SearchResult {
   title: string;
   category: string;
@@ -69,12 +65,15 @@ const NOTIFICATIONS: NotificationItem[] = [
   },
 ];
 
-export function StockTopbar({ title }: StockTopbarProps) {
+export function StockTopbar() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const [selectedPackFilter, setSelectedPackFilter] = useState("All Master Packs");
+  const tierParam = searchParams.get("tier");
+  const urlPackFilter = tierParam === "retail" ? "Retail Units (12u/pk)" : tierParam === "bulk" ? "Bulk Cartons (24u/pk)" : "All Master Packs";
+  const [packFilterOverride, setPackFilterOverride] = useState<string | null>(null);
+  const selectedPackFilter = packFilterOverride ?? urlPackFilter;
   const [showShiftDropdown, setShowShiftDropdown] = useState(false);
   const [currentShift, setCurrentShift] = useState("Shift A (07:00 - 15:30)");
   const [showNotifications, setShowNotifications] = useState(false);
@@ -107,11 +106,6 @@ export function StockTopbar({ title }: StockTopbarProps) {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
-
-  useEffect(() => {
-    const tier = searchParams.get("tier");
-    setSelectedPackFilter(tier === "retail" ? "Retail Units (12u/pk)" : tier === "bulk" ? "Bulk Cartons (24u/pk)" : "All Master Packs");
-  }, [searchParams]);
 
   const filteredSearch = SEARCH_DATABASE.filter((item) => {
     const q = search.trim().toLowerCase();
@@ -146,7 +140,7 @@ export function StockTopbar({ title }: StockTopbarProps) {
       }}
     >
       {/* ------ Working Scanner Search with Live Autocomplete ------ */}
-      <div ref={searchRef} style={{ position: "relative", width: "320px" }}>
+      <div ref={searchRef} style={{ position: "relative", width: "260px", flexShrink: 1, minWidth: "180px" }}>
         <div
           style={{
             display: "flex", alignItems: "center", gap: 8,
@@ -253,7 +247,7 @@ export function StockTopbar({ title }: StockTopbarProps) {
           value={selectedPackFilter}
           onChange={(e) => {
             const val = e.target.value;
-            setSelectedPackFilter(val);
+            setPackFilterOverride(val);
             if (val.includes("Retail")) {
               router.push("/workspace/stock/inventory?tier=retail");
             } else if (val.includes("Bulk")) {
@@ -279,9 +273,10 @@ export function StockTopbar({ title }: StockTopbarProps) {
         <div
           onClick={() => setShowShiftDropdown(!showShiftDropdown)}
           style={{
-            display: "flex", alignItems: "center", gap: 8,
+            display: "flex", alignItems: "center", gap: 6,
             background: "var(--bg-card)", border: "1px solid var(--border)",
-            borderRadius: 8, padding: "6px 14px", cursor: "pointer",
+            borderRadius: 8, padding: "5px 10px", cursor: "pointer",
+            whiteSpace: "nowrap",
             transition: "all 0.15s ease",
           }}
         >
@@ -474,22 +469,23 @@ export function StockTopbar({ title }: StockTopbarProps) {
         <div
           onClick={() => setShowUserMenu(!showUserMenu)}
           style={{
-            display: "flex", alignItems: "center", gap: 10,
+            display: "flex", alignItems: "center", gap: 8,
             background: "var(--bg-card)", border: "1px solid var(--border)",
-            borderRadius: 8, padding: "5px 12px 5px 8px", cursor: "pointer",
+            borderRadius: 8, padding: "4px 10px 4px 6px", cursor: "pointer",
+            whiteSpace: "nowrap",
           }}
         >
           <div
             style={{
-              width: 32, height: 32, borderRadius: 99,
+              width: 28, height: 28, borderRadius: 99,
               background: "linear-gradient(135deg,#2563eb,#0d9488)",
               display: "flex", alignItems: "center", justifyContent: "center",
-              fontSize: 12, fontWeight: 800, color: "#fff", flexShrink: 0,
+              fontSize: 11, fontWeight: 800, color: "#fff", flexShrink: 0,
             }}
           >RP</div>
           <div>
-            <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.2 }}>Rajan P.</div>
-            <div style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.2 }}>Senior Stock Manager</div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.15 }}>Rajan P.</div>
+            <div style={{ fontSize: 10.5, color: "var(--text-muted)", lineHeight: 1.15 }}>Stock Manager</div>
           </div>
         </div>
 

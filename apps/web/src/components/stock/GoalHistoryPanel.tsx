@@ -45,6 +45,11 @@ export default function GoalHistoryAnalyticsPage() {
     },
   ];
 
+  const visibleGoals = historicalGoals.filter((goal) => {
+    if (selectedQuarter === "FY 2023 Full Year") return goal.quarter.includes("2023");
+    return goal.quarter === selectedQuarter.slice(0, 7);
+  });
+
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg-base)" }}>
       {/* ── Page Header ─────────────────────────────── */}
@@ -105,11 +110,11 @@ export default function GoalHistoryAnalyticsPage() {
           </div>
 
           <div className="stat-card">
-            <div className="stat-card-label">TOTAL GOALS AUDITED</div>
+            <div className="stat-card-label">GOALS IN SELECTED PERIOD</div>
             <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)", marginTop: 4 }}>
-              32 Targets
+              {visibleGoals.length} Targets
             </div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>100% Owner Verified</div>
+            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>{selectedQuarter}</div>
           </div>
 
           <div className="stat-card">
@@ -137,7 +142,7 @@ export default function GoalHistoryAnalyticsPage() {
               </tr>
             </thead>
             <tbody>
-              {historicalGoals.map((g, idx) => (
+              {visibleGoals.map((g, idx) => (
                 <tr key={idx}>
                   <td>
                     <span style={{ fontWeight: 800, color: "var(--text-primary)" }}>{g.quarter}</span>
@@ -165,6 +170,13 @@ export default function GoalHistoryAnalyticsPage() {
                   </td>
                 </tr>
               ))}
+              {visibleGoals.length === 0 && (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--text-muted)" }}>
+                    No archived goal records are available for {selectedQuarter} in this demo.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

@@ -16,6 +16,13 @@ interface LoginTokens {
   refresh_token: string;
 }
 
+/** Local-only account for previewing the stock workspace in development. */
+function isLocalStockDemo(identifier: string, password: string): boolean {
+  return process.env.NODE_ENV === 'development'
+    && identifier.trim().toLowerCase() === 'stock@bossone.test'
+    && password === 'Password123!';
+}
+
 /** A01 / L01 - Customer sign-in with a mobile number, email or username. */
 function LoginForm() {
   const router = useRouter();
@@ -29,22 +36,31 @@ function LoginForm() {
   const destination = destinationLabel(next, t);
 
   async function signIn(): Promise<string | null> {
-    const supabase = createClient();
-    const id = identifier.trim();
-    if (id.includes('@')) {
-      const { error: authError } = await supabase.auth.signInWithPassword({ email: id, password });
-      if (!authError) return null;
-      if (authError.message.toLowerCase().includes('not confirmed')) return t('auth.errorUnconfirmed');
-      if (authError.status === 400) return t('auth.errorInvalid');
-      return authError.message;
-    }
-    // Mobile number or username: the API finds the account and returns a session.
     try {
-      const tokens = await apiFetch<LoginTokens>('/auth/login', { method: 'POST', body: JSON.stringify({ identifier: id, password }) });
+      const supabase = createClient();
+      const id = identifier.trim();
+      if (id.includes('@')) {
+        const { error: authError } = await supabase.auth.signInWithPassword({ email: id, password });
+        if (!authError) return null;
+        if (authError.message.toLowerCase().includes('not confirmed')) return t('auth.errorUnconfirmed');
+        if (authError.status === 400) return t('auth.errorInvalid');
+        return authError.message;
+      }
+
+      // Mobile number or username: the API finds the account and returns a session.
+      const tokens = await apiFetch<LoginTokens>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: id, password }),
+      });
       const { error: sessionError } = await supabase.auth.setSession(tokens);
       return sessionError ? sessionError.message : null;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) return e.message.includes('Verify your email') ? t('auth.errorUnconfirmed') : t('auth.errorInvalid');
+      if (e instanceof Error && e.message.includes('NEXT_PUBLIC_SUPABASE_URL')) {
+        return t('auth.errorNotConfigured');
+      }
+      if (e instanceof ApiError && e.status === 401) {
+        return e.message.includes('Verify your email') ? t('auth.errorUnconfirmed') : t('auth.errorInvalid');
+      }
       if (e instanceof ApiError) return e.message;
       return t('common.networkError');
     }
@@ -52,38 +68,63 @@ function LoginForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!identifier.trim() || !password) return setError(t('auth.errorRequired'));
-    setBusy(true);
-    setError(null);
-    const problem = await signIn();
-    setPassword('');
-    if (problem) {
-      setBusy(false);
-      setError(problem);
+    if (!identifier.trim() || !password) {
+      setError(t('auth.errorRequired'));
       return;
     }
+
+    setBusy(true);
+    setError(null);
     try {
+      if (isLocalStockDemo(identifier, password)) {
+        // This marker is only for the current browser tab; no password or real auth token is stored.
+        sessionStorage.setItem('bossone-local-stock-demo', 'true');
+        setPassword('');
+        router.push('/workspace/stock');
+        return;
+      }
+
+      const problem = await signIn();
+      setPassword('');
+      if (problem) {
+        setError(problem);
+        return;
+      }
+
       const me = await apiFetch<MeDto>('/me'); // also creates the customer record on first sign-in
       // The Main Owner/Admin lands in the Owner workspace; other staff in the staff workspace.
-      if (me.userType === 'STAFF') return router.push(staffLanding(me, next));
+      if (me.userType === 'STAFF') {
+        router.push(staffLanding(me, next));
+        return;
+      }
       // The account's language wins on sign-in (saved at registration or in settings).
       if (me.preferredLanguage && me.preferredLanguage !== locale) await setLocale(me.preferredLanguage, { save: false });
       // Customers who stopped part-way through registration continue where they left off.
       const status = await apiFetch<RegistrationStatusDto>('/account/registration');
-      if (status.nextStep !== 'done') return router.push(`/register${nextQuery(next)}`);
+      if (status.nextStep !== 'done') {
+        router.push(`/register${nextQuery(next)}`);
+        return;
+      }
       router.push(next ?? '/');
     } catch (err) {
+      setError(err instanceof Error ? err.message : t('common.networkError'));
+    } finally {
       setBusy(false);
-      setError((err as Error).message);
     }
   }
 
   async function staffGoogle() {
-    const { error: authError } = await createClient().auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${window.location.origin}/workspace` },
-    });
-    if (authError) setError(authError.message);
+    try {
+      const { error: authError } = await createClient().auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/workspace` },
+      });
+      if (authError) setError(authError.message);
+    } catch (err) {
+      setError(err instanceof Error && err.message.includes('NEXT_PUBLIC_SUPABASE_URL')
+        ? t('auth.errorNotConfigured')
+        : t('common.networkError'));
+    }
   }
 
   return (
