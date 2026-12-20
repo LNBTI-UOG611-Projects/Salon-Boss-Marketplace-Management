@@ -32,7 +32,7 @@ function staffCode(account: { role: RoleCode }): string | null {
 }
 
 function isLocal(url: string | undefined): boolean {
-  return !!url && /(127\.0\.0\.1|localhost)/.test(url);
+  return (!!url && /(127\.0\.0\.1|localhost)/.test(url)) || (process.env.NODE_ENV !== 'production' && process.env.SEED_DEV_ACCOUNTS === 'true');
 }
 
 async function ensureAuthUser(email: string, password: string): Promise<string | null> {
