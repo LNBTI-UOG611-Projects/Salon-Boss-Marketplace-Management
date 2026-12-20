@@ -248,7 +248,7 @@ function staffLanding(me: MeDto, next: string | null): string {
   const isOwner = me.permissions.includes('owner.oversight');
   const isWarehouse = !isOwner && me.permissions.includes('stock.count');
   const isQc = !isOwner && me.permissions.includes('qc.inspect');
-  const home = isOwner ? '/owner' : isWarehouse ? '/stock' : isQc ? '/qc' : '/workspace';
+  const home = isOwner ? '/owner' : isWarehouse ? '/workspace/stock' : isQc ? '/qc' : '/workspace';
   if (!next) return home;
   if (next.startsWith('/workspace')) return next;
   if (next.startsWith('/owner')) return isOwner ? next : home;

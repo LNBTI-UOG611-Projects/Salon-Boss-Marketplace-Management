@@ -43,6 +43,8 @@ export const PERMISSIONS = [
   // Delivery (Member 02)
   'delivery.read_assigned',
   'delivery.update',
+  'delivery.assign',
+  'delivery.track',
 
   // Payments (Member 03)
   'payments.verify',
@@ -86,6 +88,8 @@ export const PERMISSIONS = [
   'exceptions.decide',
   // Accountant: prepare and submit the daily financial closing
   'finance.close',
+  // Accountant: record financial adjustments against orders and approve or reject them
+  'adjustments.manage',
   // Create, assign, change and close staff and team goals
   'goals.manage',
   // See one's own assigned goals (every staff role)
@@ -122,6 +126,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'exceptions.raise',
     'deliverers.report',
     'goals.self',
+    'delivery.assign',
+    'delivery.track',
   ],
   STOCK_MANAGER: [
     'products.read_all',
@@ -154,6 +160,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'returns.decide',
     'orders.internal_notes',
     'finance.close',
+    'adjustments.manage',
     'expenses.manage',
     'exceptions.raise',
     'deliverers.report',
@@ -190,6 +197,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'deliverers.report',
     'deliverers.discipline',
     'settings.manage',
+    'delivery.track',
     'expenses.manage',
   ],
 };
