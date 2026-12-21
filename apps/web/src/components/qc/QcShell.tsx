@@ -21,7 +21,7 @@ const navigation: NavItem[] = [
   { label: 'Order Inspections', href: '/qc/inspections', icon: '□', countKey: 'pending' },
   { label: 'Reinspections', href: '/qc/reinspections', icon: '↻', countKey: 'reinspections', tone: 'red' },
   { label: 'Passed & Handover', href: '/qc/handover', icon: '✓', countKey: 'handover' },
-  { label: 'Return Inspections', href: '/qc/returns', icon: '↩', countKey: 'returns' },
+  { label: 'Returns & Quarantine', href: '/qc/returns', icon: '↩', countKey: 'returns' },
   { label: 'QC Reports', href: '/qc/reports', icon: '▥', group: 'COMPLIANCE & AUDITS' },
   { label: 'Activity History', href: '/qc/activity', icon: '◷' },
   { label: 'My Assigned Goals', href: '/qc/goals', icon: '◎', group: 'GOALS & PERFORMANCE' },
@@ -79,7 +79,7 @@ export function QcShell({ children }: { children: React.ReactNode }) {
     if (key === 'pending') return stats.pendingCount;
     if (key === 'reinspections') return stats.reinspectionCount;
     if (key === 'handover') return stats.handoverReadyCount;
-    if (key === 'returns') return stats.returnsAwaitingQc;
+    if (key === 'returns') return stats.returnsAwaitingQc + (stats.quarantineLotsCount ?? 0);
     return undefined;
   };
 

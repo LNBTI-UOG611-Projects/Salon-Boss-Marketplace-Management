@@ -5,12 +5,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { orderNumber } from '@bossone/shared';
+import { availableStock, orderNumber } from '@bossone/shared';
 import type { AuthUser } from '../auth/auth-user';
 import { AuditService } from '../audit/audit.service';
 import { actorOf, clean, colomboDayStart, colomboToday, personName } from '../common/actor';
+import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma/prisma.service';
-import type { SubmitQcInspectionDto } from './dto';
+import type { ResolveQuarantineLotDto, SubmitQcInspectionDto } from './dto';
 
 /** Formats running QC inspection number as QC-00012. */
 export function qcNumber(num: number): string {
@@ -18,24 +19,31 @@ export function qcNumber(num: number): string {
 }
 
 /**
- * Quality Controller Service (Workflow 7).
+ * Quality Controller Service (Workflow 7 & Quarantine Clearance).
  *
- * Enforces Segregation of Duties:
- * The staff member who collected (`OrderCollection.officerId`) or packed (`OrderPacking.packedById`)
- * an order is strictly prohibited from completing the QC inspection for that same order.
+ * Connected directly with Stock Manager:
+ * 1. Outbound Orders: Stock Manager packs order (`OrderPacking.status = CONFIRMED`) -> QC inspects:
+ *    - `PASSED`: transitions `Order` to `QC_PASSED` (moves to Passed & Handover queue; visible as `QC_PASSED` in Stock Manager).
+ *    - `FAILED`: unlocks `OrderPacking` (`status = DRAFT`) so Stock Manager can re-pack, raises a `STOCK` `BusinessException`
+ *      for Stock Manager rework, and places defective physical/seal-failed units into Warehouse Quarantine (`QUARANTINED`).
+ * 2. Customer Returns: Stock Manager receives return (`RECEIVED`) -> QC verifies condition (`/manage/returns/:id/verify` -> `QC_VERIFIED`)
+ *    -> Stock Manager classifies units into Restock / Quarantine / Damaged.
+ * 3. Warehouse Quarantine Lots (`inventory_levels.quarantined_qty > 0`): QC inspects quarantined SKUs and either releases
+ *    cleared units back to sellable stock (`RELEASED_FROM_QUARANTINE`) or rejects defective units to Damaged (`MARKED_DAMAGED`).
  */
 @Injectable()
 export class QcService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly inventory: InventoryService,
     private readonly audit: AuditService,
   ) {}
 
-  /** Returns the complete QC operational board: pending orders, reinspections, handover queue, and history. */
+  /** Returns the complete QC operational board: pending orders, reinspections, handover queue, quarantine lots, and history. */
   async board(user: AuthUser) {
     const todayStart = colomboDayStart(colomboToday());
 
-    const [orders, inspections, returnsAwaitingQc] = await Promise.all([
+    const [orders, inspections, returnsAwaitingQc, quarantineData] = await Promise.all([
       this.prisma.order.findMany({
         where: { status: { in: ['PICKED', 'QC_PASSED', 'OUT_FOR_DELIVERY'] } },
         orderBy: { placedAt: 'desc' },
@@ -88,6 +96,7 @@ export class QcService {
         },
       }),
       this.prisma.returnCase.count({ where: { status: 'RECEIVED' } }),
+      this.quarantineBoard(),
     ]);
 
     const mappedOrders = orders.map((o) => {
@@ -95,6 +104,8 @@ export class QcService {
       const latestQc = o.qcInspections[0] ?? null;
       const sameOfficer =
         o.packing?.packedById === user.id || o.collection?.officerId === user.id;
+      const packed = o.packing?.status === 'CONFIRMED';
+      const isReinspection = latestQc?.result === 'FAILED';
 
       return {
         orderId: o.id,
@@ -105,11 +116,13 @@ export class QcService {
         placedAt: o.placedAt.toISOString(),
         units: o.unitCount,
         lines: o.itemCount,
-        packed: o.packing?.status === 'CONFIRMED',
+        packed,
         cartons: o.packing?.cartons ?? 1,
         sealId: o.packing?.sealId ?? null,
         packedBy: personName(o.packing?.packedBy) ?? personName(o.collection?.officer),
-        isReinspection: latestQc?.result === 'FAILED',
+        isReinspection,
+        /** True when QC failed the order and Stock Manager has not yet confirmed re-packing. */
+        awaitingStockRework: isReinspection && !packed,
         segregationBlocked: sameOfficer,
         latestInspection: latestQc
           ? {
@@ -125,7 +138,10 @@ export class QcService {
       };
     });
 
-    const pending = mappedOrders.filter((o) => o.status === 'PICKED' && !o.isReinspection);
+    // Sort packed orders (transferred from Stock Manager Order Preparation) first
+    const pending = mappedOrders
+      .filter((o) => o.status === 'PICKED' && !o.isReinspection)
+      .sort((a, b) => Number(b.packed) - Number(a.packed));
     const reinspections = mappedOrders.filter((o) => o.status === 'PICKED' && o.isReinspection);
     const handover = mappedOrders.filter((o) => o.status === 'QC_PASSED');
 
@@ -161,6 +177,8 @@ export class QcService {
         reinspectionCount: reinspections.length,
         handoverReadyCount: handover.length,
         returnsAwaitingQc,
+        quarantineLotsCount: quarantineData.lots.length,
+        quarantineUnitsTotal: quarantineData.totalUnits,
         passedToday,
         failedToday,
         passRatePercent:
@@ -171,8 +189,189 @@ export class QcService {
       pending,
       reinspections,
       handover,
+      quarantineLots: quarantineData.lots,
       history,
     };
+  }
+
+  /** Lists all warehouse SKUs currently holding quarantined units (`quarantined_qty > 0`) plus recent QC clearances. */
+  async quarantineBoard() {
+    const [levels, reservedMap, recentMovements] = await Promise.all([
+      this.prisma.inventoryLevel.findMany({
+        where: { quarantinedQty: { gt: 0 } },
+        include: {
+          location: { select: { code: true, name: true } },
+          variant: {
+            select: {
+              id: true,
+              sku: true,
+              name: true,
+              packLabel: true,
+              unitsPerPack: true,
+              product: { select: { id: true, name: true, brand: { select: { name: true } } } },
+              stockMovements: {
+                where: { kind: 'QUARANTINED' },
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+                include: { actor: { select: { fullName: true, email: true } } },
+              },
+            },
+          },
+        },
+        orderBy: { quarantinedQty: 'desc' },
+      }),
+      this.inventory.reservedByVariant(),
+      this.prisma.stockMovement.findMany({
+        where: { kind: { in: ['QUARANTINED', 'RELEASED_FROM_QUARANTINE', 'MARKED_DAMAGED'] } },
+        orderBy: { createdAt: 'desc' },
+        take: 15,
+        include: {
+          actor: { select: { fullName: true, email: true } },
+          variant: { select: { id: true, sku: true, name: true, product: { select: { name: true } } } },
+        },
+      }),
+    ]);
+
+    const lots = levels.map((lvl) => {
+      const reserved = reservedMap.get(lvl.variantId) ?? 0;
+      const lastHold = lvl.variant.stockMovements[0] ?? null;
+      return {
+        variantId: lvl.variantId,
+        sku: lvl.variant.sku,
+        productName: lvl.variant.product.name,
+        variantName: lvl.variant.name,
+        brandName: lvl.variant.product.brand?.name ?? null,
+        packLabel: lvl.variant.packLabel,
+        unitsPerPack: lvl.variant.unitsPerPack,
+        location: lvl.location ? `${lvl.location.code} · ${lvl.location.name}` : 'WH01 Quarantine Bay',
+        physicalQty: lvl.physicalQty,
+        reservedQty: reserved,
+        damagedQty: lvl.damagedQty,
+        quarantinedQty: lvl.quarantinedQty,
+        availableQty: availableStock({
+          physical: lvl.physicalQty,
+          reserved,
+          damaged: lvl.damagedQty,
+          quarantined: lvl.quarantinedQty,
+        }),
+        holdReason: lastHold?.reason ?? 'Held in Quarantine Bay awaiting QC inspection',
+        heldBy: personName(lastHold?.actor) ?? 'Stock Manager',
+        heldAt: lastHold ? lastHold.createdAt.toISOString() : lvl.updatedAt.toISOString(),
+      };
+    });
+
+    const history = recentMovements.map((m) => ({
+      id: m.id,
+      at: m.createdAt.toISOString(),
+      kind: m.kind,
+      sku: m.variant.sku,
+      productName: m.variant.product.name,
+      quarantinedDelta: m.quarantinedDelta,
+      damagedDelta: m.damagedDelta,
+      reason: m.reason,
+      actor: personName(m.actor) ?? 'Staff',
+    }));
+
+    return {
+      lots,
+      totalUnits: lots.reduce((s, l) => s + l.quarantinedQty, 0),
+      history,
+    };
+  }
+
+  /**
+   * QC inspects and resolves quarantined units for a SKU:
+   * - `releaseQty`: returns cleared units back to sellable Available stock (`RELEASED_FROM_QUARANTINE`).
+   * - `damageQty`: moves rejected defective units from Quarantine to Damaged stock (`MARKED_DAMAGED`)
+   *   and notifies Stock Manager via a `DAMAGED_STOCK` BusinessException for write-off.
+   */
+  async resolveQuarantineLot(user: AuthUser, variantId: string, dto: ResolveQuarantineLotDto) {
+    const total = dto.releaseQty + dto.damageQty;
+    if (total <= 0) {
+      throw new BadRequestException('Enter at least 1 unit to release to sellable stock or reject as damaged');
+    }
+
+    const level = await this.prisma.inventoryLevel.findUnique({
+      where: { variantId },
+      include: { variant: { select: { sku: true, product: { select: { name: true } } } } },
+    });
+    if (!level || level.quarantinedQty <= 0) {
+      throw new NotFoundException('This SKU currently has no units in quarantine');
+    }
+    if (total > level.quarantinedQty) {
+      throw new BadRequestException(
+        `Cannot resolve ${total} units; only ${level.quarantinedQty} units of ${level.variant.sku} are currently in quarantine`,
+      );
+    }
+
+    const noteText = clean(dto.note) ?? 'QC quarantine inspection completed';
+
+    await this.prisma.$transaction(async (tx) => {
+      if (dto.releaseQty > 0) {
+        await this.inventory.applyMovement(tx, {
+          variantId,
+          kind: 'RELEASED_FROM_QUARANTINE',
+          quarantinedDelta: -dto.releaseQty,
+          actorId: user.id,
+          protectAvailable: false,
+          reason: `QC Cleared Quarantine (+${dto.releaseQty} sellable): ${noteText}`,
+        });
+      }
+
+      if (dto.damageQty > 0) {
+        await this.inventory.applyMovement(tx, {
+          variantId,
+          kind: 'MARKED_DAMAGED',
+          quarantinedDelta: -dto.damageQty,
+          damagedDelta: dto.damageQty,
+          actorId: user.id,
+          protectAvailable: false,
+          reason: `QC Rejected Quarantine (${dto.damageQty} damaged): ${noteText}`,
+        });
+
+        await tx.businessException.create({
+          data: {
+            area: 'STOCK',
+            type: 'DAMAGED_STOCK',
+            severity: dto.damageQty >= 12 ? 'HIGH' : 'MEDIUM',
+            status: 'SENT_TO_DEPARTMENT',
+            department: 'STOCK_MANAGER',
+            title: `${level.variant.sku}: QC rejected ${dto.damageQty} quarantined units as Damaged`,
+            details: `QC inspected quarantined stock of ${level.variant.product.name} (${level.variant.sku}): ${dto.releaseQty} released to sellable stock, ${dto.damageQty} marked Damaged for Stock Manager write-off. Note: ${noteText}`,
+            variantId,
+            expectedQty: total,
+            actualQty: dto.releaseQty,
+            raisedById: user.id,
+            actions: {
+              create: {
+                actorId: user.id,
+                actorRoles: [...user.roles],
+                action: 'RAISED',
+                note: `QC Quarantine Inspection: ${dto.damageQty} defective units moved to Damaged`,
+              },
+            },
+          },
+        });
+      }
+
+      await this.audit.record(
+        {
+          ...actorOf(user),
+          action: 'qc.quarantine_resolved',
+          entityType: 'InventoryLevel',
+          entityId: variantId,
+          newValues: {
+            sku: level.variant.sku,
+            releaseQty: dto.releaseQty,
+            damageQty: dto.damageQty,
+            note: noteText,
+          },
+        },
+        tx,
+      );
+    });
+
+    return this.quarantineBoard();
   }
 
   /** Loads full line-item inspection details for a specific order. */
@@ -275,9 +474,11 @@ export class QcService {
   /**
    * Submits a completed QC Inspection for an order:
    * - Rejects if the same user collected or packed the order (Segregation of Duties).
-   * - Validates passed + failed quantities against collected quantities.
    * - On PASSED: updates `Order.status = 'QC_PASSED'` and records `OrderEvent`.
-   * - On FAILED: keeps `Order.status = 'PICKED'` and raises a `BusinessException` for Stock Manager rework.
+   * - On FAILED:
+   *   1. Unlocks `OrderPacking` (`status = 'DRAFT'`) so Stock Manager sees the order back in Order Preparation for rework.
+   *   2. Moves defective failed units into Warehouse Quarantine (`QUARANTINED`) when physical stock permits, so they appear in Quarantine Lots.
+   *   3. Raises a `STOCK` `BusinessException` assigned to `STOCK_MANAGER`.
    */
   async submitInspection(user: AuthUser, orderId: string, dto: SubmitQcInspectionDto) {
     const order = await this.prisma.order.findUnique({
@@ -294,7 +495,6 @@ export class QcService {
       throw new ConflictException(`Order is currently ${order.status}; only PICKED orders can be QC-inspected`);
     }
 
-    // Segregation of Duties rule (packages/shared/src/roles.ts)
     if (order.packing?.packedById === user.id || order.collection?.officerId === user.id) {
       throw new ForbiddenException(
         'Segregation of Duties: the same staff member cannot prepare/pack and QC-inspect the same order',
@@ -365,16 +565,51 @@ export class QcService {
           },
         });
       } else {
+        // 1. Return custody of packing back to Stock Manager (Order Preparation rework)
+        if (order.packing) {
+          await tx.orderPacking.update({
+            where: { id: order.packing.id },
+            data: {
+              status: 'DRAFT',
+              confirmedAt: null,
+              note: `[QC FAILED ${qcNumber(inspection.number)}] ${clean(dto.note) ?? 'Requires warehouse rework & re-sealing'}`,
+            },
+          });
+        }
+
+        // 2. Place failed defective units into Warehouse Quarantine so they appear in QC & Stock Quarantine Lots
+        const quarantinedSkus: string[] = [];
+        for (const l of dto.lines) {
+          if (l.failedQty <= 0) continue;
+          const ordItem = itemMap.get(l.orderItemId);
+          if (!ordItem?.variantId) continue;
+          const lvl = await tx.inventoryLevel.findUnique({ where: { variantId: ordItem.variantId } });
+          if (lvl && lvl.physicalQty - lvl.damagedQty - lvl.quarantinedQty >= l.failedQty) {
+            await this.inventory.applyMovement(tx, {
+              variantId: ordItem.variantId,
+              kind: 'QUARANTINED',
+              quarantinedDelta: l.failedQty,
+              orderId: order.id,
+              actorId: user.id,
+              protectAvailable: false,
+              reason: `QC Failed ${ordNum} (${qcNumber(inspection.number)}): ${clean(l.defectNote) ?? clean(dto.note) ?? 'Defective units moved to Quarantine'}`,
+            });
+            quarantinedSkus.push(`${ordItem.sku} (${l.failedQty}u)`);
+          }
+        }
+
+        // 3. Raise STOCK BusinessException so Stock Manager sees it on Dashboard & Exceptions console
         const failedUnits = dto.lines.reduce((s, l) => s + l.failedQty, 0);
+        const qNote = quarantinedSkus.length > 0 ? ` Quarantined defective units: ${quarantinedSkus.join(', ')}.` : '';
         await tx.businessException.create({
           data: {
-            area: 'ORDERS',
-            type: 'QC_FAILURE_REPEATED',
+            area: 'STOCK',
+            type: 'DAMAGED_STOCK',
             severity: 'HIGH',
             status: 'SENT_TO_DEPARTMENT',
             department: 'STOCK_MANAGER',
-            title: `${ordNum}: Failed QC inspection (${failedUnits} defective/mismatched units)`,
-            details: clean(dto.note) ?? 'QC rejected packed order; requires warehouse repacking and reinspection.',
+            title: `${ordNum}: Failed QC (${failedUnits} failed units) — Rework & Repack Required`,
+            details: `${clean(dto.note) ?? 'QC rejected packed order; replace defective items, re-seal cartons, and resubmit from Order Preparation.'}${qNote}`,
             orderId: order.id,
             raisedById: user.id,
             actions: {
@@ -382,7 +617,7 @@ export class QcService {
                 actorId: user.id,
                 actorRoles: [...user.roles],
                 action: 'RAISED',
-                note: `QC Failed (${qcNumber(inspection.number)})`,
+                note: `QC Failed (${qcNumber(inspection.number)}) — custody returned to Stock Manager`,
               },
             },
           },
@@ -404,5 +639,75 @@ export class QcService {
     });
 
     return { inspectionId: createdId, detail: await this.orderDetail(user, orderId) };
+  }
+
+  /** Assigned goals and history for Quality Control staff (`GET /staff/qc/goals`). */
+  async myGoals(user: AuthUser) {
+    const [goals, qcPassedCount] = await Promise.all([
+      this.prisma.goal.findMany({
+        where: {
+          OR: [{ assigneeId: user.id }, { scope: 'TEAM', role: { in: user.roles } }],
+        },
+        orderBy: [{ status: 'asc' }, { deadline: 'asc' }],
+        include: {
+          createdBy: { select: { fullName: true, email: true } },
+          revisions: {
+            orderBy: { createdAt: 'desc' },
+            include: { changedBy: { select: { fullName: true, email: true } } },
+          },
+        },
+      }),
+      this.prisma.qcInspection.count({ where: { inspectorId: user.id, result: 'PASSED' } }),
+    ]);
+
+    const now = new Date();
+    const items = goals.map((g) => {
+      const liveValue = g.resultValue ?? qcPassedCount;
+      const isOverdue = g.status === 'ACTIVE' && g.deadline < now;
+      const progressPct = g.target > 0 ? Math.min(100, Math.round((liveValue / g.target) * 100)) : 0;
+      return {
+        id: g.id,
+        reference: `GL-${String(g.number).padStart(5, '0')}`,
+        name: g.name,
+        description: g.description,
+        scope: g.scope,
+        role: g.role,
+        metric: g.metric,
+        target: g.target,
+        current: liveValue,
+        progressPercent: progressPct,
+        startDate: g.startDate.toISOString(),
+        deadline: g.deadline.toISOString(),
+        reviewPeriod: g.reviewPeriod,
+        instructions: g.instructions,
+        status: isOverdue ? 'OVERDUE' : g.status,
+        closedAt: g.closedAt ? g.closedAt.toISOString() : null,
+        feedback: g.feedback,
+        assignedBy: personName(g.createdBy) ?? 'Main Owner',
+        revisions: g.revisions.map((rev) => ({
+          id: rev.id,
+          reason: rev.reason,
+          changedBy: personName(rev.changedBy) ?? 'Owner',
+          at: rev.createdAt.toISOString(),
+        })),
+      };
+    });
+
+    const active = items.filter((g) => g.status === 'ACTIVE').length;
+    const overdue = items.filter((g) => g.status === 'OVERDUE').length;
+    const completed = items.filter((g) => g.status === 'COMPLETED').length;
+    const missed = items.filter((g) => g.status === 'NOT_COMPLETED').length;
+
+    return {
+      items,
+      summary: {
+        active,
+        overdue,
+        completed,
+        missed,
+        total: items.length,
+        completionPercent: completed + missed > 0 ? Math.round((completed / (completed + missed)) * 100) : 100,
+      },
+    };
   }
 }

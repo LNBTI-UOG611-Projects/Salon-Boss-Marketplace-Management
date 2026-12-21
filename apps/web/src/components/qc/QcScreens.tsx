@@ -1,15 +1,17 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import type { ReturnBoardDto, ReturnCaseDto } from '@bossone/shared';
 import {
   qcApi,
   returnsApi,
-  warehouseApi,
   type QcBoardDto,
   type QcOrderDetailDto,
+  type QcQuarantineBoardDto,
+  type QcQuarantineLotDto,
   type StaffGoalsResponseDto,
 } from '@/lib/warehouse-api';
 
@@ -110,7 +112,7 @@ function useQcBoard() {
  * ========================================================================== */
 
 export function QcDashboard() {
-  const { board, loading, error } = useQcBoard();
+  const { board, loading, error, reload } = useQcBoard();
   const [returns, setReturns] = useState<ReturnBoardDto | null>(null);
 
   useEffect(() => {
@@ -118,15 +120,19 @@ export function QcDashboard() {
   }, []);
 
   const st = board?.stats;
+  const qLots = board?.quarantineLots ?? [];
 
   return (
     <div className="qc-page">
       <PageHeader
         title="Quality Control Dashboard"
-        description="Inspect packed orders, enforce Segregation of Duties, and verify customer returns against live PostgreSQL."
+        description="Inspect packed customer orders, verify customer returns, and clear or reject quarantined warehouse stock."
         crumbs={['Dashboard']}
         actions={
           <>
+            <button type="button" className="qc-btn" onClick={() => void reload()}>
+              ↻ Refresh
+            </button>
             <span className="qc-live">
               <i /> PostgreSQL Live
             </span>
@@ -137,11 +143,44 @@ export function QcDashboard() {
 
       {error && <div className="qc-note" style={{ color: '#dc2626' }}>{error}</div>}
 
+      {/* Live Quarantine & Reinspection Alert Strip */}
+      {(qLots.length > 0 || (st?.reinspectionCount ?? 0) > 0 || (st?.returnsAwaitingQc ?? 0) > 0) && (
+        <div className="qc-alert-stack">
+          {qLots.map((lot) => (
+            <div className="qc-alert-row is-amber" key={lot.variantId} style={{ fontSize: 12.5 }}>
+              <span className="qc-alert-tag">QUARANTINE HOLD</span>
+              <span className="qc-alert-text">
+                <strong>{lot.sku} · {lot.productName}</strong> has <strong>{lot.quarantinedQty} units</strong> in Quarantine Bay awaiting QC clearance ({lot.holdReason}).
+              </span>
+              <Link href="/qc/returns?tab=quarantine">Inspect Quarantine →</Link>
+            </div>
+          ))}
+          {(st?.reinspectionCount ?? 0) > 0 && (
+            <div className="qc-alert-row" style={{ fontSize: 12.5 }}>
+              <span className="qc-alert-tag">REINSPECTION</span>
+              <span className="qc-alert-text">
+                <strong>{st?.reinspectionCount} failed order(s)</strong> in the Reinspection & Stock Manager rework loop.
+              </span>
+              <Link href="/qc/reinspections">Open Reinspections →</Link>
+            </div>
+          )}
+          {(st?.returnsAwaitingQc ?? 0) > 0 && (
+            <div className="qc-alert-row is-info" style={{ fontSize: 12.5 }}>
+              <span className="qc-alert-tag">RETURN INTAKE</span>
+              <span className="qc-alert-text">
+                <strong>{st?.returnsAwaitingQc} customer return(s)</strong> received at dock awaiting QC physical verification.
+              </span>
+              <Link href="/qc/returns">Verify Returns →</Link>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="qc-stat-grid">
         <Stat label="Awaiting inspection" value={st ? String(st.pendingCount) : '—'} note="Packed orders ready for QC" icon="⌛" tone="blue" />
-        <Stat label="Reinspection required" value={st ? String(st.reinspectionCount) : '—'} note="Failed checks awaiting rework" icon="↻" tone="red" />
-        <Stat label="Ready for handover" value={st ? String(st.handoverReadyCount) : '—'} note="QC_PASSED awaiting Deliverer" icon="⇢" tone="amber" />
-        <Stat label="Passed today" value={st ? String(st.passedToday) : '—'} note={st ? `${st.passRatePercent}% pass rate` : 'Loading...'} icon="✓" tone="green" />
+        <Stat label="Quarantine lots" value={st ? String(st.quarantineLotsCount) : '—'} note={st ? `${st.quarantineUnitsTotal} units awaiting QC clearance` : 'Loading...'} icon="⚑" tone="amber" />
+        <Stat label="Reinspection queue" value={st ? String(st.reinspectionCount) : '—'} note="Failed checks / rework loop" icon="↻" tone="red" />
+        <Stat label="Passed & handover" value={st ? String(st.handoverReadyCount) : '—'} note={st ? `${st.passedToday} passed today (${st.passRatePercent}%)` : 'Loading...'} icon="✓" tone="green" />
       </div>
 
       <div className="qc-grid-2">
@@ -188,7 +227,7 @@ export function QcDashboard() {
                       <td>{ord.units}u ({ord.lines} SKUs)</td>
                       <td>
                         <Badge tone={ord.packed ? 'green' : 'amber'}>
-                          {ord.packed ? `${ord.cartons} ctn · ${ord.sealId ?? 'Sealed'}` : 'Not sealed yet'}
+                          {ord.packed ? `${ord.cartons} ctn · ${ord.sealId ?? 'Sealed'}` : 'Awaiting Packing Seal'}
                         </Badge>
                       </td>
                       <td>
@@ -207,27 +246,36 @@ export function QcDashboard() {
         <section className="qc-card">
           <div className="qc-section-head">
             <div>
-              <h2 className="qc-section-title">Customer Return Inspections</h2>
-              <p className="qc-section-subtitle">Verify returned units on dock for Stock Manager classification.</p>
+              <h2 className="qc-section-title">Returns & Quarantine Queue</h2>
+              <p className="qc-section-subtitle">Customer returns & quarantined warehouse SKUs awaiting QC.</p>
             </div>
             <Link href="/qc/returns" className="qc-section-link">
-              View all ({returns?.rows.length ?? 0}) →
+              Open Returns & Quarantine →
             </Link>
           </div>
           <div className="qc-return-mini-list">
-            {!returns?.rows.length ? (
-              <div className="qc-empty">No returns waiting for QC verification.</div>
-            ) : (
-              returns.rows.slice(0, 5).map((item) => (
-                <Link href={`/qc/returns/${item.id}`} className="qc-return-mini" key={item.id}>
-                  <span className="qc-return-icon">↩</span>
-                  <span className="qc-return-mini-copy">
-                    <strong>{item.reference} · {item.orderNumber}</strong>
-                    <small>{item.customer ?? 'Salon'} · {item.units} units received</small>
-                  </span>
-                  <Badge tone="amber">{item.status}</Badge>
-                </Link>
-              ))
+            {qLots.map((lot) => (
+              <Link href="/qc/returns?tab=quarantine" className="qc-return-mini" key={lot.variantId}>
+                <span className="qc-return-icon">⚑</span>
+                <span className="qc-return-mini-copy">
+                  <strong>{lot.sku} · {lot.productName}</strong>
+                  <small>{lot.quarantinedQty} quarantined units · {lot.location}</small>
+                </span>
+                <Badge tone="amber">Quarantine Hold</Badge>
+              </Link>
+            ))}
+            {(returns?.rows ?? []).slice(0, 4).map((item) => (
+              <Link href={`/qc/returns/${item.id}`} className="qc-return-mini" key={item.id}>
+                <span className="qc-return-icon">↩</span>
+                <span className="qc-return-mini-copy">
+                  <strong>{item.reference} · {item.orderNumber}</strong>
+                  <small>{item.customer ?? 'Salon'} · {item.units} units received</small>
+                </span>
+                <Badge tone="blue">Customer Return</Badge>
+              </Link>
+            ))}
+            {qLots.length === 0 && !(returns?.rows.length) && (
+              <div className="qc-empty">No returns or quarantine lots awaiting QC right now.</div>
             )}
           </div>
         </section>
@@ -252,7 +300,7 @@ export function QcInspectionQueue() {
     <div className="qc-page">
       <PageHeader
         title="Pending Order Inspections"
-        description="Review packed customer orders waiting for 5-point wholesale QC certification."
+        description="Review packed customer orders transferred from Stock Manager Order Preparation."
         crumbs={['Dashboard', 'Order Inspections']}
         actions={<Badge tone="blue">{rows.length} orders staged</Badge>}
       />
@@ -274,7 +322,7 @@ export function QcInspectionQueue() {
                 <th>Customer / Branch</th>
                 <th>Units</th>
                 <th>Packing Status</th>
-                <th>Packed By</th>
+                <th>Prepared By</th>
                 <th>Action</th>
               </tr>
             </thead>
@@ -298,7 +346,7 @@ export function QcInspectionQueue() {
                     <td>{ord.units}u ({ord.lines} SKUs)</td>
                     <td>
                       <Badge tone={ord.packed ? 'green' : 'amber'}>
-                        {ord.packed ? `Sealed (${ord.sealId ?? 'OK'})` : 'Pending Packing'}
+                        {ord.packed ? `At QC Bay (${ord.cartons} ctn · ${ord.sealId ?? 'Sealed'})` : 'Awaiting Stock Packing'}
                       </Badge>
                     </td>
                     <td>{ord.packedBy ?? '—'}</td>
@@ -371,21 +419,27 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
 
   const submit = async (result: 'PASSED' | 'FAILED') => {
     if (!detail) return;
+    if (result === 'FAILED' && !note.trim()) {
+      setError('Please enter an inspector failure reason/note so Stock Manager knows what to rework.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const lines = detail.items.map((it) => {
         const s = lineState[it.orderItemId];
+        const failed = result === 'PASSED' ? 0 : (s?.failedQty ?? 0) > 0 ? s!.failedQty : Math.min(1, it.collectedQty);
+        const passed = result === 'PASSED' ? it.collectedQty : Math.max(0, it.collectedQty - failed);
         return {
           orderItemId: it.orderItemId,
-          passedQty: result === 'PASSED' ? it.collectedQty : s?.passedQty ?? 0,
-          failedQty: result === 'PASSED' ? 0 : Math.max(1, s?.failedQty ?? 1),
+          passedQty: passed,
+          failedQty: failed,
           labelOk: s?.labelOk ?? true,
           quantityOk: s?.quantityOk ?? true,
-          sealOk: s?.sealOk ?? true,
+          sealOk: result === 'FAILED' ? false : (s?.sealOk ?? true),
           conditionOk: s?.conditionOk ?? true,
           expiryOk: s?.expiryOk ?? true,
-          defectNote: s?.defectNote?.trim() || undefined,
+          defectNote: s?.defectNote?.trim() || (result === 'FAILED' ? note.trim() : undefined),
         };
       });
       const res = await qcApi.submitInspection(detail.orderId, {
@@ -397,8 +451,8 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
       setDetail(res.detail);
       setToast(
         result === 'PASSED'
-          ? `Order ${detail.orderNumber} passed QC and moved to QC_PASSED (ready for Deliverer handover)!`
-          : `Order ${detail.orderNumber} failed QC — returned to Stock Manager for rework.`,
+          ? `✓ Order ${detail.orderNumber} certified QC_PASSED! Moved to Passed & Handover (and updated in Stock Manager).`
+          : `⚠ Order ${detail.orderNumber} FAILED QC — unlocked in Stock Manager Order Preparation for rework, exception raised, and defective units moved to Quarantine!`,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -411,7 +465,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
     <div className="qc-page">
       <PageHeader
         title={detail ? `QC Inspection · ${detail.orderNumber}` : 'Order Quality Inspection'}
-        description="Complete 5-point inspection and record QC_PASSED or FAILED directly in PostgreSQL."
+        description="Complete 5-point inspection. Passing moves order to Deliverer Handover; Failing sends order back to Stock Manager Order Preparation & quarantines defective units."
         crumbs={['Dashboard', 'Order Inspections', detail?.orderNumber ?? orderId]}
         actions={
           <Link href="/qc/inspections" className="qc-btn">
@@ -420,7 +474,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
         }
       />
 
-      {error && <div className="qc-note" style={{ color: '#dc2626' }}>{error}</div>}
+      {error && <div className="qc-note" style={{ color: '#dc2626', fontWeight: 700 }}>{error}</div>}
       {detail?.segregationBlocked && (
         <div className="qc-note" style={{ color: '#dc2626', fontWeight: 700 }}>
           ⚠ Segregation of Duties: You collected or packed this order, so another Quality Controller must inspect it.
@@ -432,9 +486,9 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
       ) : detail ? (
         <div className="qc-stack">
           <div className="qc-card qc-inspection-summary">
-            <div><span className="qc-eyebrow">ORDER</span><strong>{detail.orderNumber}</strong><Badge tone="blue">{detail.status}</Badge></div>
+            <div><span className="qc-eyebrow">ORDER</span><strong>{detail.orderNumber}</strong><Badge tone={detail.status === 'QC_PASSED' ? 'green' : 'blue'}>{detail.status}</Badge></div>
             <div><span className="qc-eyebrow">SALON</span><strong>{detail.customer}</strong><small>{detail.branch}</small></div>
-            <div><span className="qc-eyebrow">PACKING</span><strong>{detail.packing ? `${detail.packing.cartons} ctn · ${detail.packing.sealId ?? 'No seal'}` : 'Not packed'}</strong></div>
+            <div><span className="qc-eyebrow">PACKING</span><strong>{detail.packing ? `${detail.packing.cartons} ctn · ${detail.packing.sealId ?? 'No seal'} (${detail.packing.status})` : 'Not packed'}</strong></div>
             <div><span className="qc-eyebrow">PREPARED BY</span><strong>{detail.packing?.packedBy ?? detail.collectionOfficer ?? '—'}</strong></div>
           </div>
 
@@ -447,7 +501,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
                     <th>SKU & Product</th>
                     <th>Collected</th>
                     <th>Passed</th>
-                    <th>Failed</th>
+                    <th>Failed (→ Quarantine)</th>
                     <th>5-Point Checks (Label / Qty / Seal / Cond / Exp)</th>
                   </tr>
                 </thead>
@@ -470,7 +524,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
                             min={0}
                             max={it.collectedQty}
                             className="qc-input"
-                            style={{ width: 70 }}
+                            style={{ width: 75 }}
                             value={s.passedQty}
                             onChange={(e) => {
                               const p = Math.max(0, Math.min(it.collectedQty, Number(e.target.value) || 0));
@@ -484,7 +538,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
                             min={0}
                             max={it.collectedQty}
                             className="qc-input"
-                            style={{ width: 70 }}
+                            style={{ width: 75 }}
                             value={s.failedQty}
                             onChange={(e) => {
                               const f = Math.max(0, Math.min(it.collectedQty, Number(e.target.value) || 0));
@@ -493,7 +547,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
                           />
                         </td>
                         <td>
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
                             {(['labelOk', 'quantityOk', 'sealOk', 'conditionOk', 'expiryOk'] as const).map((k) => (
                               <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                                 <input type="checkbox" checked={s[k]} onChange={() => toggle(k)} />
@@ -515,15 +569,15 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
                 <input className="qc-input" style={{ width: '100%', marginTop: 4 }} value={stickerRef} onChange={(e) => setStickerRef(e.target.value)} />
               </div>
               <div>
-                <label className="qc-eyebrow">INSPECTOR NOTE</label>
-                <input className="qc-input" style={{ width: '100%', marginTop: 4 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Seal integrity & batch check remarks..." />
+                <label className="qc-eyebrow">INSPECTOR NOTE (REQUIRED ON FAIL)</label>
+                <input className="qc-input" style={{ width: '100%', marginTop: 4 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. 2 bottles cap seal ruptured — replace & re-seal carton" />
               </div>
             </div>
 
             {detail.status === 'PICKED' && !detail.segregationBlocked && (
               <div className="qc-inline-actions" style={{ marginTop: 14 }}>
                 <button type="button" className="qc-btn danger" disabled={busy} onClick={() => void submit('FAILED')}>
-                  Fail & Return to Stock Manager
+                  Fail → Return to Stock Manager & Quarantine Defective Units
                 </button>
                 <button type="button" className="qc-btn success" disabled={busy} onClick={() => void submit('PASSED')}>
                   {busy ? 'Recording...' : 'Pass Order & Issue QC Sticker →'}
@@ -547,22 +601,49 @@ export function QcReinspectionQueue() {
   const rows = board?.reinspections ?? [];
   return (
     <div className="qc-page">
-      <PageHeader title="Failed Inspections & Reinspection" description="Orders that failed QC and are awaiting rework or second pass." crumbs={['Dashboard', 'Reinspections']} />
+      <PageHeader
+        title="Failed Inspections & Reinspection"
+        description="Orders failed by QC go back to Stock Manager Order Preparation for rework. Once Stock Manager re-packs & confirms, they become Ready for Reinspection here."
+        crumbs={['Dashboard', 'Reinspections']}
+      />
       <section className="qc-card">
         <div className="qc-table-wrap">
           <table className="qc-table">
             <thead>
-              <tr><th>Order</th><th>Customer</th><th>Last Failure Note</th><th>Action</th></tr>
+              <tr>
+                <th>Order</th>
+                <th>Customer</th>
+                <th>Last Failure Note</th>
+                <th>Rework Status</th>
+                <th>Action</th>
+              </tr>
             </thead>
             <tbody>
-              {loading && !board ? <tr><td colSpan={4}>Loading...</td></tr> : !rows.length ? <tr><td colSpan={4}>No failed orders awaiting reinspection.</td></tr> : rows.map((r) => (
-                <tr key={r.orderId}>
-                  <td><Link className="qc-order-link" href={`/qc/inspections/${r.orderId}`}>{r.orderNumber}</Link></td>
-                  <td>{r.customer}</td>
-                  <td>{r.latestInspection?.note ?? 'Failed previous QC check'}</td>
-                  <td><Link className="qc-btn primary" href={`/qc/inspections/${r.orderId}`}>Reinspect →</Link></td>
-                </tr>
-              ))}
+              {loading && !board ? (
+                <tr><td colSpan={5}>Loading...</td></tr>
+              ) : !rows.length ? (
+                <tr><td colSpan={5}>No failed orders awaiting reinspection.</td></tr>
+              ) : (
+                rows.map((r) => (
+                  <tr key={r.orderId}>
+                    <td><Link className="qc-order-link" href={`/qc/inspections/${r.orderId}`}>{r.orderNumber}</Link></td>
+                    <td>{r.customer} ({r.branch})</td>
+                    <td>{r.latestInspection?.note ?? 'Failed previous QC check'}</td>
+                    <td>
+                      {r.awaitingStockRework ? (
+                        <Badge tone="amber">Awaiting Stock Manager Re-pack</Badge>
+                      ) : (
+                        <Badge tone="green">Re-packed · Ready for QC Reinspection</Badge>
+                      )}
+                    </td>
+                    <td>
+                      <Link className="qc-btn primary" href={`/qc/inspections/${r.orderId}`}>
+                        {r.awaitingStockRework ? 'View / Override →' : 'Reinspect Now →'}
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -576,20 +657,25 @@ export function QcHandover() {
   const rows = board?.handover ?? [];
   return (
     <div className="qc-page">
-      <PageHeader title="Passed Orders & Handover" description="Orders certified QC_PASSED and ready for Deliverer pickup." crumbs={['Dashboard', 'Passed & Handover']} />
+      <PageHeader
+        title="Passed Orders & Handover"
+        description="Orders certified QC_PASSED with holographic seal sticker — ready for Deliverer dispatch pickup."
+        crumbs={['Dashboard', 'Passed & Handover']}
+      />
       <section className="qc-card">
         <div className="qc-table-wrap">
           <table className="qc-table">
             <thead>
-              <tr><th>Order</th><th>Customer</th><th>QC Sticker</th><th>Status</th></tr>
+              <tr><th>Order</th><th>Customer</th><th>Cartons / Seal</th><th>QC Sticker</th><th>Status</th></tr>
             </thead>
             <tbody>
-              {loading && !board ? <tr><td colSpan={4}>Loading...</td></tr> : !rows.length ? <tr><td colSpan={4}>No QC_PASSED orders awaiting handover.</td></tr> : rows.map((r) => (
+              {loading && !board ? <tr><td colSpan={5}>Loading...</td></tr> : !rows.length ? <tr><td colSpan={5}>No QC_PASSED orders awaiting handover yet.</td></tr> : rows.map((r) => (
                 <tr key={r.orderId}>
                   <td><strong>{r.orderNumber}</strong></td>
                   <td>{r.customer} ({r.branch})</td>
+                  <td>{r.cartons} ctn · {r.sealId ?? 'Sealed'}</td>
                   <td><Badge tone="green">✓ {r.latestInspection?.stickerRef ?? 'CERTIFIED'}</Badge></td>
-                  <td><Badge tone="blue">{r.status}</Badge></td>
+                  <td><Badge tone="blue">{r.status} (Deliverer Queue)</Badge></td>
                 </tr>
               ))}
             </tbody>
@@ -601,43 +687,358 @@ export function QcHandover() {
 }
 
 /* ==========================================================================
- * 6. Customer Return Inspections (QC06 & QC07/08)
+ * 6. Customer Returns & Warehouse Quarantine Lots (`/qc/returns`)
  * ========================================================================== */
 
 export function QcReturnQueue() {
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'quarantine' ? 'quarantine' : 'returns';
+  const [activeTab, setActiveTab] = useState<'returns' | 'quarantine'>(initialTab);
+
   const [board, setBoard] = useState<ReturnBoardDto | null>(null);
+  const [qBoard, setQBoard] = useState<QcQuarantineBoardDto | null>(null);
+  const [selectedLot, setSelectedLot] = useState<QcQuarantineLotDto | null>(null);
+  const [releaseQty, setReleaseQty] = useState(0);
+  const [damageQty, setDamageQty] = useState(0);
+  const [qNote, setQNote] = useState('');
+
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void returnsApi.board({ status: 'ALL' }).then(setBoard).finally(() => setLoading(false));
+    if (searchParams.get('tab') === 'quarantine') setActiveTab('quarantine');
+  }, [searchParams]);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [retRes, quarRes] = await Promise.all([
+        returnsApi.board({ status: 'ALL' }),
+        qcApi.quarantine(),
+      ]);
+      setBoard(retRes);
+      setQBoard(quarRes);
+      if (quarRes.lots.length > 0) {
+        const first = quarRes.lots[0];
+        setSelectedLot(first);
+        setReleaseQty(first.quarantinedQty);
+        setDamageQty(0);
+      } else {
+        setSelectedLot(null);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const rows = (board?.rows ?? []).filter((r) => r.status === 'RECEIVED' || r.status === 'QC_VERIFIED');
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const pickLot = (lot: QcQuarantineLotDto) => {
+    setSelectedLot(lot);
+    setReleaseQty(lot.quarantinedQty);
+    setDamageQty(0);
+    setQNote('');
+    setError(null);
+  };
+
+  const handleResolveQuarantine = async () => {
+    if (!selectedLot) return;
+    if (releaseQty + damageQty <= 0 || releaseQty + damageQty > selectedLot.quarantinedQty) {
+      setError(`Release + Damaged (${releaseQty + damageQty}) must be between 1 and ${selectedLot.quarantinedQty} quarantined units.`);
+      return;
+    }
+    if (qNote.trim().length < 3) {
+      setError('Please enter a QC inspection note (at least 3 characters).');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await qcApi.resolveQuarantine(selectedLot.variantId, {
+        releaseQty,
+        damageQty,
+        note: qNote.trim(),
+      });
+      setToast(
+        `✓ ${selectedLot.sku}: ${releaseQty} units released to Sellable Stock, ${damageQty} units marked Damaged! Stock Manager inventory updated live.`,
+      );
+      setQNote('');
+      await loadAll();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const returnRows = (board?.rows ?? []).filter((r) => r.status === 'RECEIVED' || r.status === 'QC_VERIFIED');
 
   return (
     <div className="qc-page">
-      <PageHeader title="Customer Return Inspections" description="Verify physical condition of returned goods before Stock Manager classification." crumbs={['Dashboard', 'Return Inspections']} />
-      <section className="qc-card">
-        <div className="qc-table-wrap">
-          <table className="qc-table">
-            <thead>
-              <tr><th>RMA</th><th>Order</th><th>Customer</th><th>Units</th><th>Status</th><th>Action</th></tr>
-            </thead>
-            <tbody>
-              {loading ? <tr><td colSpan={6}>Loading returns...</td></tr> : !rows.length ? <tr><td colSpan={6}>No returns currently in QC queue.</td></tr> : rows.map((r) => (
-                <tr key={r.id}>
-                  <td><Link className="qc-order-link" href={`/qc/returns/${r.id}`}>{r.reference}</Link></td>
-                  <td>{r.orderNumber}</td>
-                  <td>{r.customer ?? 'Salon'}</td>
-                  <td>{r.units}</td>
-                  <td><Badge tone={r.status === 'RECEIVED' ? 'amber' : 'green'}>{r.status}</Badge></td>
-                  <td><Link className="qc-btn primary" href={`/qc/returns/${r.id}`}>{r.status === 'RECEIVED' ? 'Verify Return →' : 'View'}</Link></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <PageHeader
+        title="Customer Returns & Warehouse Quarantine"
+        description="Verify physical condition of returned salon parcels AND inspect quarantined warehouse stock lots awaiting QC clearance."
+        crumbs={['Dashboard', 'Returns & Quarantine']}
+        actions={
+          <button type="button" className="qc-btn" onClick={() => void loadAll()}>
+            ↻ Refresh
+          </button>
+        }
+      />
+
+      {error && <div className="qc-note" style={{ color: '#dc2626', fontWeight: 700, marginBottom: 12 }}>{error}</div>}
+
+      {/* Switcher Tabs: Customer Returns vs Warehouse Quarantine Lots */}
+      <div className="qc-filter-chips" style={{ marginBottom: 14 }}>
+        <button
+          type="button"
+          className={`qc-filter-chip${activeTab === 'returns' ? ' active' : ''}`}
+          onClick={() => setActiveTab('returns')}
+        >
+          Customer Return Cases ({returnRows.length})
+        </button>
+        <button
+          type="button"
+          className={`qc-filter-chip${activeTab === 'quarantine' ? ' active' : ''}`}
+          onClick={() => setActiveTab('quarantine')}
+        >
+          Warehouse Quarantine Lots ({qBoard?.lots.length ?? 0} SKUs · {qBoard?.totalUnits ?? 0} units)
+        </button>
+      </div>
+
+      {activeTab === 'returns' ? (
+        <section className="qc-card">
+          <div className="qc-section-head">
+            <div>
+              <h2 className="qc-section-title">Customer Return Intake Queue</h2>
+              <p className="qc-section-subtitle">
+                Returns received at dock by Stock Manager (`RECEIVED`). Once QC verifies condition, Stock Manager classifies units into Restock / Quarantine / Damaged.
+              </p>
+            </div>
+          </div>
+          <div className="qc-table-wrap">
+            <table className="qc-table">
+              <thead>
+                <tr><th>RMA</th><th>Order</th><th>Customer</th><th>Units</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {loading && !board ? (
+                  <tr><td colSpan={6}>Loading returns...</td></tr>
+                ) : !returnRows.length ? (
+                  <tr><td colSpan={6}>No customer returns currently in QC queue.</td></tr>
+                ) : (
+                  returnRows.map((r) => (
+                    <tr key={r.id}>
+                      <td><Link className="qc-order-link" href={`/qc/returns/${r.id}`}>{r.reference}</Link></td>
+                      <td>{r.orderNumber}</td>
+                      <td>{r.customer ?? 'Salon'}</td>
+                      <td>{r.units}</td>
+                      <td><Badge tone={r.status === 'RECEIVED' ? 'amber' : 'green'}>{r.status}</Badge></td>
+                      <td>
+                        <Link className="qc-btn primary" href={`/qc/returns/${r.id}`}>
+                          {r.status === 'RECEIVED' ? 'Verify Return →' : 'View Verified'}
+                        </Link>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
+        <div className="qc-grid-2">
+          <div className="qc-stack">
+            <section className="qc-card">
+              <div className="qc-section-head">
+                <div>
+                  <h2 className="qc-section-title">
+                    Quarantined Warehouse Stock <Badge tone="amber">{qBoard?.totalUnits ?? 0} Units Held</Badge>
+                  </h2>
+                  <p className="qc-section-subtitle">
+                    Live from `inventory_levels.quarantined_qty` (matches Stock Manager Dashboard &quot;Quarantine Lots&quot;).
+                  </p>
+                </div>
+              </div>
+              <div className="qc-table-wrap">
+                <table className="qc-table">
+                  <thead>
+                    <tr>
+                      <th>SKU & Product</th>
+                      <th>Bay / Location</th>
+                      <th>Quarantined</th>
+                      <th>Hold Reason</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loading && !qBoard ? (
+                      <tr><td colSpan={5}>Loading quarantine lots...</td></tr>
+                    ) : !qBoard?.lots.length ? (
+                      <tr><td colSpan={5}>All warehouse quarantine lots have been cleared! (0 units in quarantine)</td></tr>
+                    ) : (
+                      qBoard.lots.map((lot) => (
+                        <tr
+                          key={lot.variantId}
+                          className={selectedLot?.variantId === lot.variantId ? 'qc-selected-row' : ''}
+                          onClick={() => pickLot(lot)}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          <td>
+                            <span className="qc-cell-strong">{lot.productName}</span>
+                            <span className="qc-cell-note">{lot.sku} · {lot.variantName}</span>
+                          </td>
+                          <td>{lot.location}</td>
+                          <td><Badge tone="amber">{lot.quarantinedQty} units</Badge></td>
+                          <td>{lot.holdReason}</td>
+                          <td>
+                            <button type="button" className="qc-btn primary" onClick={() => pickLot(lot)}>
+                              Inspect Lot →
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* Recent Quarantine Movements */}
+            <section className="qc-card">
+              <div className="qc-section-head">
+                <div>
+                  <h2 className="qc-section-title">Recent Quarantine Ledger Events</h2>
+                  <p className="qc-section-subtitle">Shared immutable `stock_movements` history visible to both QC and Stock Manager.</p>
+                </div>
+              </div>
+              <div className="qc-table-wrap">
+                <table className="qc-table">
+                  <thead>
+                    <tr><th>Time</th><th>SKU</th><th>Event</th><th>Δ Quarantine</th><th>Actor & Note</th></tr>
+                  </thead>
+                  <tbody>
+                    {(qBoard?.history ?? []).map((h) => (
+                      <tr key={h.id}>
+                        <td>{new Date(h.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                        <td><strong>{h.sku}</strong></td>
+                        <td><Badge tone={h.kind === 'RELEASED_FROM_QUARANTINE' ? 'green' : h.kind === 'MARKED_DAMAGED' ? 'red' : 'amber'}>{h.kind.replaceAll('_', ' ')}</Badge></td>
+                        <td>{h.quarantinedDelta > 0 ? `+${h.quarantinedDelta}` : h.quarantinedDelta}</td>
+                        <td><strong>{h.actor}:</strong> {h.reason ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          {/* Right Panel: QC Quarantine Clearance Form */}
+          <aside className="qc-card qc-card-pad">
+            {!selectedLot ? (
+              <div className="qc-empty">Select a quarantined SKU on the left to inspect and clear or reject units.</div>
+            ) : (
+              <>
+                <span className="qc-eyebrow">QC QUARANTINE CLEARANCE</span>
+                <h2 className="qc-section-title" style={{ marginTop: 4 }}>{selectedLot.productName}</h2>
+                <p className="qc-section-subtitle">
+                  <strong>{selectedLot.sku}</strong> · {selectedLot.location}
+                </p>
+
+                <div className="qc-note" style={{ marginTop: 10 }}>
+                  <strong>Held Reason ({selectedLot.heldBy}):</strong> {selectedLot.holdReason}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 12, textAlign: 'center' }}>
+                  <div style={{ padding: 8, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                    <small className="qc-eyebrow">Physical</small>
+                    <div style={{ fontSize: 18, fontWeight: 800 }}>{selectedLot.physicalQty}</div>
+                  </div>
+                  <div style={{ padding: 8, background: '#fffbeb', borderRadius: 8, border: '1px solid #fde68a' }}>
+                    <small className="qc-eyebrow">In Quarantine</small>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: '#b45309' }}>{selectedLot.quarantinedQty}</div>
+                  </div>
+                  <div style={{ padding: 8, background: '#ecfdf5', borderRadius: 8, border: '1px solid #a7f3d0' }}>
+                    <small className="qc-eyebrow">Sellable Now</small>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: '#047857' }}>{selectedLot.availableQty}</div>
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 14 }}>
+                  <label className="qc-eyebrow">1. APPROVE & RELEASE TO SELLABLE STOCK</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={selectedLot.quarantinedQty}
+                    className="qc-input"
+                    style={{ width: '100%', marginTop: 4 }}
+                    value={releaseQty}
+                    onChange={(e) => {
+                      const r = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
+                      setReleaseQty(r);
+                      if (r + damageQty > selectedLot.quarantinedQty) {
+                        setDamageQty(selectedLot.quarantinedQty - r);
+                      }
+                    }}
+                  />
+                </div>
+
+                <div style={{ marginTop: 10 }}>
+                  <label className="qc-eyebrow">2. REJECT AS DAMAGED (FOR STOCK WRITE-OFF)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={selectedLot.quarantinedQty}
+                    className="qc-input"
+                    style={{ width: '100%', marginTop: 4 }}
+                    value={damageQty}
+                    onChange={(e) => {
+                      const d = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
+                      setDamageQty(d);
+                      if (releaseQty + d > selectedLot.quarantinedQty) {
+                        setReleaseQty(selectedLot.quarantinedQty - d);
+                      }
+                    }}
+                  />
+                </div>
+
+                <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 8, color: '#334155' }}>
+                  Resolving {releaseQty + damageQty} of {selectedLot.quarantinedQty} quarantined units ({selectedLot.quarantinedQty - (releaseQty + damageQty)} will remain in quarantine)
+                </div>
+
+                <div style={{ marginTop: 12 }}>
+                  <label className="qc-eyebrow">QC INSPECTION FINDINGS *</label>
+                  <textarea
+                    className="qc-textarea"
+                    value={qNote}
+                    onChange={(e) => setQNote(e.target.value)}
+                    placeholder="e.g. Secondary seal & viscosity test passed on 4 bottles; 2 bottles cap seal compromised."
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  className="qc-btn primary qc-full-btn"
+                  disabled={busy}
+                  onClick={() => void handleResolveQuarantine()}
+                  style={{ marginTop: 12 }}
+                >
+                  {busy ? 'Updating Stock Ledger...' : 'Confirm QC Quarantine Decision →'}
+                </button>
+              </>
+            )}
+          </aside>
         </div>
-      </section>
+      )}
+
+      <Toast text={toast} onClose={() => setToast('')} />
     </div>
   );
 }
@@ -688,7 +1089,7 @@ export function QcReturnCase({ returnId }: { returnId: string }) {
         note: note.trim() || undefined,
       });
       setRc(updated);
-      setToast(`${updated.reference} verified! Now queued for Stock Manager classification.`);
+      setToast(`✓ ${updated.reference} verified! Now queued in Stock Manager → Customer Returns for final stock classification.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -700,8 +1101,8 @@ export function QcReturnCase({ returnId }: { returnId: string }) {
     <div className="qc-page">
       <PageHeader
         title={rc ? `Return Verification · ${rc.reference}` : 'Return Verification'}
-        crumbs={['Dashboard', 'Return Inspections', rc?.reference ?? returnId]}
-        actions={<Link href="/qc/returns" className="qc-btn">← Back to Return Queue</Link>}
+        crumbs={['Dashboard', 'Returns & Quarantine', rc?.reference ?? returnId]}
+        actions={<Link href="/qc/returns" className="qc-btn">← Back to Returns & Quarantine</Link>}
       />
       {error && <div className="qc-note" style={{ color: '#dc2626' }}>{error}</div>}
       {rc && rc.lines[0] && (
@@ -712,15 +1113,15 @@ export function QcReturnCase({ returnId }: { returnId: string }) {
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 14 }}>
             <div>
-              <label className="qc-eyebrow">Good (Sellable)</label>
+              <label className="qc-eyebrow">Good (Recommend Restock)</label>
               <input type="number" min={0} className="qc-input" style={{ width: '100%' }} value={good} onChange={(e) => setGood(Math.max(0, Number(e.target.value) || 0))} />
             </div>
             <div>
-              <label className="qc-eyebrow">Damaged</label>
+              <label className="qc-eyebrow">Damaged (Recommend Scrap)</label>
               <input type="number" min={0} className="qc-input" style={{ width: '100%' }} value={damaged} onChange={(e) => setDamaged(Math.max(0, Number(e.target.value) || 0))} />
             </div>
             <div>
-              <label className="qc-eyebrow">Needs Review</label>
+              <label className="qc-eyebrow">Needs Review (Recommend Quarantine)</label>
               <input type="number" min={0} className="qc-input" style={{ width: '100%' }} value={review} onChange={(e) => setReview(Math.max(0, Number(e.target.value) || 0))} />
             </div>
           </div>
@@ -733,7 +1134,7 @@ export function QcReturnCase({ returnId }: { returnId: string }) {
               {busy ? 'Submitting...' : 'Submit QC Verification to Stock Manager →'}
             </button>
           ) : (
-            <div className="qc-note" style={{ marginTop: 12 }}>Already verified ({rc.status}).</div>
+            <div className="qc-note" style={{ marginTop: 12 }}>Already verified ({rc.status}) — awaiting Stock Manager classification.</div>
           )}
         </section>
       )}
@@ -756,7 +1157,7 @@ export function QcReports() {
         <Stat label="Passed today" value={st ? String(st.passedToday) : '—'} note="Certified orders" icon="✓" tone="green" />
         <Stat label="Failed today" value={st ? String(st.failedToday) : '—'} note="Returned for rework" icon="↻" tone="red" />
         <Stat label="First-pass rate" value={st ? `${st.passRatePercent}%` : '—'} note="Live ratio" icon="◎" tone="blue" />
-        <Stat label="Returns awaiting QC" value={st ? String(st.returnsAwaitingQc) : '—'} note="At dock intake" icon="↩" tone="amber" />
+        <Stat label="Quarantine & returns" value={st ? `${st.quarantineLotsCount} / ${st.returnsAwaitingQc}` : '—'} note="Quarantine lots / Return cases" icon="↩" tone="amber" />
       </div>
     </div>
   );
@@ -796,7 +1197,7 @@ export function QcActivity() {
 export function QcGoals() {
   const [data, setData] = useState<StaffGoalsResponseDto | null>(null);
   useEffect(() => {
-    void warehouseApi.myGoals().then(setData).catch(() => {});
+    void qcApi.myGoals().then(setData).catch(() => {});
   }, []);
   const active = (data?.items ?? []).filter((g) => g.status === 'ACTIVE' || g.status === 'OVERDUE');
   return (
@@ -820,7 +1221,7 @@ export function QcGoals() {
 export function QcGoalHistory() {
   const [data, setData] = useState<StaffGoalsResponseDto | null>(null);
   useEffect(() => {
-    void warehouseApi.myGoals().then(setData).catch(() => {});
+    void qcApi.myGoals().then(setData).catch(() => {});
   }, []);
   const closed = (data?.items ?? []).filter((g) => g.status === 'COMPLETED' || g.status === 'NOT_COMPLETED');
   return (
