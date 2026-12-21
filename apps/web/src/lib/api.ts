@@ -7,7 +7,7 @@ import { createClient } from './supabase';
 export const API_URL = '/api';
 
 /** Requests give up after this long, so a slow or stopped API never leaves the page hanging. */
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = 45_000;
 
 export class ApiError extends Error {
   constructor(

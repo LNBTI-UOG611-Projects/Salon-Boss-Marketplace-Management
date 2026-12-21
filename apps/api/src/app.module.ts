@@ -20,6 +20,7 @@ import { ContentModule } from './content/content.module';
 import { BillingModule } from './billing/billing.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
+import { QcModule } from './qc/qc.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -42,6 +43,7 @@ import { HealthController } from './health.controller';
     BillingModule,
     InventoryModule,
     ExceptionsModule,
+    QcModule,
   ],
   controllers: [HealthController],
   providers: [
