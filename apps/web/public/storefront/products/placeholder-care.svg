@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" role="img" aria-label="Campus hair care product placeholder">
+  <rect width="640" height="640" rx="40" fill="#f3eee7"/><circle cx="320" cy="300" r="190" fill="#e7d9c8"/>
+  <rect x="245" y="150" width="150" height="355" rx="34" fill="#fffdf9" stroke="#b99567" stroke-width="8"/>
+  <rect x="272" y="112" width="96" height="62" rx="12" fill="#18304c"/><rect x="263" y="263" width="114" height="118" rx="14" fill="#d8ad73"/>
+  <path d="M286 303h68M286 326h68M286 349h48" stroke="#18304c" stroke-width="9" stroke-linecap="round"/>
+  <text x="320" y="560" text-anchor="middle" fill="#18304c" font-family="Arial,sans-serif" font-size="24" letter-spacing="4">CAMPUS DEMO</text>
+</svg>
