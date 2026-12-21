@@ -149,6 +149,7 @@ export interface QcOrderCardDto {
   sealId: string | null;
   packedBy: string | null;
   isReinspection: boolean;
+  awaitingStockRework?: boolean;
   segregationBlocked: boolean;
   latestInspection: {
     id: string;
@@ -178,12 +179,49 @@ export interface QcHistoryItemDto {
   failedUnits: number;
 }
 
+export interface QcQuarantineLotDto {
+  variantId: string;
+  sku: string;
+  productName: string;
+  variantName: string;
+  brandName: string | null;
+  packLabel: string | null;
+  unitsPerPack: number | null;
+  location: string;
+  physicalQty: number;
+  reservedQty: number;
+  damagedQty: number;
+  quarantinedQty: number;
+  availableQty: number;
+  holdReason: string;
+  heldBy: string;
+  heldAt: string;
+}
+
+export interface QcQuarantineBoardDto {
+  lots: QcQuarantineLotDto[];
+  totalUnits: number;
+  history: {
+    id: string;
+    at: string;
+    kind: string;
+    sku: string;
+    productName: string;
+    quarantinedDelta: number;
+    damagedDelta: number;
+    reason: string | null;
+    actor: string;
+  }[];
+}
+
 export interface QcBoardDto {
   stats: {
     pendingCount: number;
     reinspectionCount: number;
     handoverReadyCount: number;
     returnsAwaitingQc: number;
+    quarantineLotsCount: number;
+    quarantineUnitsTotal: number;
     passedToday: number;
     failedToday: number;
     passRatePercent: number;
@@ -191,6 +229,7 @@ export interface QcBoardDto {
   pending: QcOrderCardDto[];
   reinspections: QcOrderCardDto[];
   handover: QcOrderCardDto[];
+  quarantineLots: QcQuarantineLotDto[];
   history: QcHistoryItemDto[];
 }
 
@@ -453,4 +492,17 @@ export const qcApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  quarantine: () => apiFetch<QcQuarantineBoardDto>('/staff/qc/quarantine'),
+
+  resolveQuarantine: (
+    variantId: string,
+    body: { releaseQty: number; damageQty: number; note: string },
+  ) =>
+    apiFetch<QcQuarantineBoardDto>(`/staff/qc/quarantine/${variantId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  myGoals: () => apiFetch<StaffGoalsResponseDto>('/staff/qc/goals'),
 };

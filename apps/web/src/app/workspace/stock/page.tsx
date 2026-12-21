@@ -96,8 +96,8 @@ export default function StockDashboard() {
       value: kpis ? String(kpis.quarantineLots) : "—",
       sub: kpis ? `${kpis.quarantineUnits} units awaiting QC` : "Loading...",
       color: "var(--status-yellow)",
-      link: "/workspace/stock/returns",
-      tooltip: "Reverse logistics & quarantined stock",
+      link: "/workspace/stock/lots?quarantine=1",
+      tooltip: "SKUs held in warehouse quarantine awaiting QC clearance",
     },
   ];
 

@@ -4,8 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import type { PackingOrderDto, PreparationBoardDto } from "@bossone/shared";
 import { warehouseApi } from "@/lib/warehouse-api";
 
+type PackingOrderWithQc = PackingOrderDto & {
+  latestQc?: {
+    result: "IN_PROGRESS" | "PASSED" | "FAILED";
+    stickerRef: string | null;
+    note: string | null;
+    completedAt: string | null;
+  } | null;
+};
+
 export default function OrderPreparationPage() {
-  const [board, setBoard] = useState<PreparationBoardDto | null>(null);
+  const [board, setBoard] = useState<(Omit<PreparationBoardDto, "orders"> & { orders: PackingOrderWithQc[] }) | null>(null);
   const [q, setQ] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cartons, setCartons] = useState(1);
@@ -17,13 +26,31 @@ export default function OrderPreparationPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const selectOrder = useCallback((ord: PackingOrderWithQc) => {
+    setSelectedId(ord.orderId);
+    setCartons(ord.packing?.cartons ?? Math.max(1, Math.ceil(ord.units / 24)));
+    setSealId(ord.packing?.sealId ?? `SEAL-WH01-${ord.orderNumber.slice(-4)}`);
+    setNote(ord.packing?.note ?? "");
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await warehouseApi.preparation(q.trim() || undefined);
+      const res = (await warehouseApi.preparation(q.trim() || undefined)) as Omit<PreparationBoardDto, "orders"> & {
+        orders: PackingOrderWithQc[];
+      };
       setBoard(res);
-      setSelectedId((prev) => (prev && res.orders.some((o) => o.orderId === prev) ? prev : res.orders[0]?.orderId ?? null));
+      setSelectedId((prev) => {
+        const found = prev ? res.orders.find((o) => o.orderId === prev) : undefined;
+        const target = found ?? res.orders[0] ?? null;
+        if (target && !found) {
+          setCartons(target.packing?.cartons ?? Math.max(1, Math.ceil(target.units / 24)));
+          setSealId(target.packing?.sealId ?? `SEAL-WH01-${target.orderNumber.slice(-4)}`);
+          setNote(target.packing?.note ?? "");
+        }
+        return target?.orderId ?? null;
+      });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -35,15 +62,7 @@ export default function OrderPreparationPage() {
     void load();
   }, [load]);
 
-  const active: PackingOrderDto | null = board?.orders.find((o) => o.orderId === selectedId) ?? null;
-
-  const selectOrder = (ord: PackingOrderDto) => {
-    setSelectedId(ord.orderId);
-    setCartons(ord.packing?.cartons ?? Math.max(1, Math.ceil(ord.units / 24)));
-    setSealId(ord.packing?.sealId ?? `SEAL-WH01-${ord.orderNumber.slice(-4)}`);
-    setNote(ord.packing?.note ?? "");
-    setNotice(null);
-  };
+  const active: PackingOrderWithQc | null = board?.orders.find((o) => o.orderId === selectedId) ?? null;
 
   const handlePacking = async (confirm: boolean) => {
     if (!active) return;
@@ -58,7 +77,9 @@ export default function OrderPreparationPage() {
       };
       if (confirm) {
         await warehouseApi.confirmPacking(active.orderId, payload);
-        setNotice(`Order ${active.orderNumber} packed (${payload.cartons} cartons, Seal ${payload.sealId ?? "auto"}) and transferred to Quality Control!`);
+        setNotice(
+          `Order ${active.orderNumber} packed (${payload.cartons} cartons, Seal ${payload.sealId ?? "auto"}) and transferred to Quality Control!`,
+        );
       } else {
         await warehouseApi.savePackingDraft(active.orderId, payload);
         setNotice(`Packing draft saved for ${active.orderNumber}.`);
@@ -70,6 +91,22 @@ export default function OrderPreparationPage() {
       setBusy(false);
     }
   };
+
+  const queueBadge = (ord: PackingOrderWithQc) => {
+    if (ord.status === "QC_PASSED") {
+      return { label: "✓ QC Passed (Deliverer)", color: "var(--status-green)" };
+    }
+    if (ord.latestQc?.result === "FAILED" && ord.packing?.status !== "CONFIRMED") {
+      return { label: "⚠ QC Failed — Rework", color: "var(--status-red)" };
+    }
+    if (ord.packing?.status === "CONFIRMED") {
+      return { label: "At QC Bay", color: "var(--accent-teal)" };
+    }
+    return { label: "Ready to Pack", color: "var(--accent-amber)" };
+  };
+
+  const activeFailedRework =
+    active?.status === "PICKED" && active?.latestQc?.result === "FAILED" && active?.packing?.status !== "CONFIRMED";
 
   return (
     <div style={{ height: "100%", overflowY: "auto", padding: 20, background: "var(--bg-base)" }}>
@@ -84,6 +121,9 @@ export default function OrderPreparationPage() {
           </h1>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+            ↻ Refresh
+          </button>
           <button type="button" className="btn btn-ghost" onClick={() => setShowDetails((s) => !s)}>
             {showDetails ? "Hide Station Info ▴" : "Details ▾"}
           </button>
@@ -103,8 +143,8 @@ export default function OrderPreparationPage() {
         {[
           { step: "1. Placed", done: true },
           { step: "2. Collected", done: true },
-          { step: "3. Packing (Active)", active: true },
-          { step: "4. Quality Control", done: false },
+          { step: "3. Packing (Active)", active: active?.status !== "QC_PASSED", done: active?.status === "QC_PASSED" },
+          { step: "4. Quality Control → Deliverer", done: active?.status === "QC_PASSED" },
         ].map((p) => (
           <span
             key={p.step}
@@ -126,7 +166,7 @@ export default function OrderPreparationPage() {
       {showDetails && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginBottom: 14 }}>
           <div className="stat-card">
-            <div className="stat-card-label">Awaiting Packing</div>
+            <div className="stat-card-label">Awaiting Packing / Rework</div>
             <div style={{ fontSize: 22, fontWeight: 800, color: "var(--accent-amber)" }}>{board?.stats.awaiting ?? "—"}</div>
           </div>
           <div className="stat-card">
@@ -159,20 +199,23 @@ export default function OrderPreparationPage() {
       <div className="sm-page-split" style={{ display: "grid", gridTemplateColumns: "340px 1fr", gap: 16, alignItems: "start" }}>
         <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
           <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", fontSize: 12.5, fontWeight: 800 }}>
-            Picked Orders Queue ({board?.orders.length ?? 0})
+            Picked & QC Orders Queue ({board?.orders.length ?? 0})
           </div>
           {loading && !board ? (
-            <div style={{ padding: 20, color: "var(--text-muted)", fontSize: 12.5 }}>Loading picked orders...</div>
+            <div style={{ padding: 20, color: "var(--text-muted)", fontSize: 12.5 }}>Loading orders...</div>
           ) : !board?.orders.length ? (
             <div style={{ padding: 20, color: "var(--text-muted)", fontSize: 12.5 }}>No picked orders awaiting preparation.</div>
           ) : (
             board.orders.map((ord) => {
               const isSelected = ord.orderId === active?.orderId;
-              const isHandedOff = ord.packing?.status === "CONFIRMED";
+              const qb = queueBadge(ord);
               return (
                 <div
                   key={ord.orderId}
-                  onClick={() => selectOrder(ord)}
+                  onClick={() => {
+                    selectOrder(ord);
+                    setNotice(null);
+                  }}
                   style={{
                     padding: "12px 14px",
                     borderBottom: "1px solid var(--border-subtle)",
@@ -182,10 +225,10 @@ export default function OrderPreparationPage() {
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span className="monospace" style={{ fontWeight: 800, fontSize: 12.5, color: "var(--accent-teal)" }}>{ord.orderNumber}</span>
-                    <span style={{ fontSize: 10.5, fontWeight: 700, color: isHandedOff ? "var(--status-green)" : "var(--accent-amber)" }}>
-                      {isHandedOff ? "At QC Bay" : "Ready to Pack"}
+                    <span className="monospace" style={{ fontWeight: 800, fontSize: 12.5, color: "var(--accent-teal)" }}>
+                      {ord.orderNumber}
                     </span>
+                    <span style={{ fontSize: 10.5, fontWeight: 800, color: qb.color }}>{qb.label}</span>
                   </div>
                   <div style={{ fontWeight: 700, fontSize: 13, marginTop: 2 }}>{ord.customer}</div>
                   <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
@@ -205,9 +248,13 @@ export default function OrderPreparationPage() {
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
                 <div>
-                  <span className="monospace" style={{ fontSize: 16, fontWeight: 800, color: "var(--accent-teal)" }}>{active.orderNumber}</span>
+                  <span className="monospace" style={{ fontSize: 16, fontWeight: 800, color: "var(--accent-teal)" }}>
+                    {active.orderNumber}
+                  </span>
                   <h2 style={{ fontSize: 18, fontWeight: 800, marginTop: 2 }}>{active.customer}</h2>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{active.branch} · Status: {active.status}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    {active.branch} · Status: <strong>{active.status}</strong>
+                  </div>
                 </div>
                 {active.collection?.billRef && (
                   <span className="monospace" style={{ fontSize: 11.5, padding: "4px 8px", borderRadius: 6, background: "var(--bg-input)" }}>
@@ -215,6 +262,27 @@ export default function OrderPreparationPage() {
                   </span>
                 )}
               </div>
+
+              {activeFailedRework && (
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    marginBottom: 14,
+                    borderRadius: 8,
+                    background: "#ef444418",
+                    border: "1px solid #ef444450",
+                    color: "var(--status-red)",
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ fontWeight: 800, marginBottom: 4 }}>
+                    ⚠ Returned by Quality Control — Rework & Re-sealing Required
+                  </div>
+                  <div>
+                    <strong>QC Finding:</strong> {active.latestQc?.note ?? "Defective units quarantined; replace defective items, apply a fresh tamper seal, and resubmit to QC."}
+                  </div>
+                </div>
+              )}
 
               {/* Collected Items */}
               <div style={{ marginBottom: 16 }}>
@@ -290,12 +358,20 @@ export default function OrderPreparationPage() {
                     Save Draft
                   </button>
                   <button type="button" className="btn btn-teal" disabled={busy} onClick={() => void handlePacking(true)} style={{ flex: 1, fontWeight: 700 }}>
-                    {busy ? "Transferring to QC..." : "Confirm Packing & Transfer to Quality Control →"}
+                    {busy
+                      ? "Transferring to QC..."
+                      : activeFailedRework
+                      ? "Confirm Re-Packing & Resubmit to Quality Control →"
+                      : "Confirm Packing & Transfer to Quality Control →"}
                   </button>
                 </div>
+              ) : active.status === "QC_PASSED" ? (
+                <div style={{ padding: 12, borderRadius: 8, background: "#10b98118", border: "1px solid #10b98140", color: "var(--status-green)", fontSize: 12.5, fontWeight: 700 }}>
+                  ✓ QC PASSED (Sticker {active.latestQc?.stickerRef ?? "CERTIFIED"}) — Cleared for Deliverer Dispatch Handover!
+                </div>
               ) : (
-                <div style={{ padding: 12, borderRadius: 8, background: "#10b98118", color: "var(--status-green)", fontSize: 12.5, fontWeight: 700 }}>
-                  ✓ Packed ({active.packing?.cartons} cartons · Seal {active.packing?.sealId ?? "—"}) and handed off to Quality Control.
+                <div style={{ padding: 12, borderRadius: 8, background: "#14b8a618", border: "1px solid #14b8a640", color: "var(--accent-teal)", fontSize: 12.5, fontWeight: 700 }}>
+                  ⏳ Packed ({active.packing?.cartons} cartons · Seal {active.packing?.sealId ?? "—"}) and currently at Quality Control Bay awaiting QC inspection.
                 </div>
               )}
             </>

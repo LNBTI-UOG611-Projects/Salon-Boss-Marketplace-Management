@@ -402,7 +402,7 @@ export class WarehouseFulfilmentService {
    * 2. Order Preparation & Packing (UI05 -> QC Handoff)
    * ======================================================================== */
 
-  async preparationBoard(q?: string): Promise<PreparationBoardDto> {
+  async preparationBoard(q?: string) {
     const orders = await this.prisma.order.findMany({
       where: { status: { in: ['PICKED', 'QC_PASSED'] } },
       orderBy: { placedAt: 'desc' },
@@ -463,10 +463,15 @@ export class WarehouseFulfilmentService {
             evidence: { orderBy: { createdAt: 'asc' } },
           },
         },
+        qcInspections: {
+          orderBy: { startedAt: 'desc' },
+          take: 1,
+          select: { result: true, stickerRef: true, note: true, completedAt: true },
+        },
       },
     });
 
-    const mapped: PackingOrderDto[] = orders.map((o) => {
+    const mapped = orders.map((o) => {
       const salon = o.user.salons[0];
       const collection = o.collection ? this.mapCollection(o.collection) : null;
       const packing = o.packing
@@ -496,6 +501,8 @@ export class WarehouseFulfilmentService {
         { key: 'SEAL_APPLIED', done: !!packing?.sealId },
       ];
 
+      const latestQc = o.qcInspections[0] ?? null;
+
       return {
         orderId: o.id,
         orderNumber: orderNumber(o.number, o.placedAt),
@@ -509,6 +516,14 @@ export class WarehouseFulfilmentService {
         packing,
         readiness,
         canSendToQc: o.status === 'PICKED' && packing?.status !== 'CONFIRMED',
+        latestQc: latestQc
+          ? {
+              result: latestQc.result,
+              stickerRef: latestQc.stickerRef,
+              note: latestQc.note,
+              completedAt: latestQc.completedAt ? latestQc.completedAt.toISOString() : null,
+            }
+          : null,
       };
     });
 

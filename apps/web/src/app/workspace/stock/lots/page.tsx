@@ -23,6 +23,7 @@ const ACTION_LABELS: Record<StockAction, { label: string; desc: string; color: s
 export default function WarehouseLotsPage() {
   const searchParams = useSearchParams();
   const initialSku = searchParams.get("sku") ?? "";
+  const preferQuarantine = searchParams.get("quarantine") === "1";
 
   const [skuList, setSkuList] = useState<WarehouseRowDto[]>([]);
   const [selectedSku, setSelectedSku] = useState<string>(initialSku);
@@ -56,14 +57,15 @@ export default function WarehouseLotsPage() {
       .inventory({ pageSize: 50 })
       .then((res) => {
         setSkuList(res.rows);
-        const target = initialSku || res.rows[0]?.sku;
+        const quarRow = preferQuarantine ? res.rows.find((r) => r.figures.quarantined > 0) : undefined;
+        const target = initialSku || quarRow?.sku || res.rows[0]?.sku;
         if (target) void loadDetail(target);
       })
       .catch((e) => {
         setError((e as Error).message);
         setLoading(false);
       });
-  }, [initialSku, loadDetail]);
+  }, [initialSku, preferQuarantine, loadDetail]);
 
   const handleApplyMovement = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,7 +131,7 @@ export default function WarehouseLotsPage() {
           >
             {skuList.map((item) => (
               <option key={item.variantId} value={item.sku}>
-                {item.sku} — {item.productName} ({item.available} avail)
+                {item.sku} — {item.productName} ({item.available} avail{item.figures.quarantined > 0 ? ` · ${item.figures.quarantined} QUARANTINED` : ""})
               </option>
             ))}
           </select>
