@@ -229,14 +229,25 @@ export default function StockExceptionsPage() {
                     placeholder="Record follow-up action or resolution details..."
                     style={{ width: "100%", marginTop: 4, marginBottom: 8 }}
                   />
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void handleUpdate("NOTE")} style={{ flex: 1 }}>
-                      Add Note
-                    </button>
-                    <button type="button" className="btn btn-teal" disabled={busy} onClick={() => void handleUpdate("RESOLVE")} style={{ flex: 1 }}>
-                      Resolve ✓
-                    </button>
-                  </div>
+                  {selected.status === "OWNER_DECISION_REQUIRED" ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div style={{ fontSize: 11.5, color: "var(--accent-amber)", fontWeight: 700 }}>
+                        🔒 Escalated to Main Owner — Stock Manager can append notes; Main Owner records final resolution.
+                      </div>
+                      <button type="button" className="btn btn-navy" disabled={busy} onClick={() => void handleUpdate("NOTE")} style={{ width: "100%" }}>
+                        Add Note for Main Owner
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void handleUpdate("NOTE")} style={{ flex: 1 }}>
+                        Add Note
+                      </button>
+                      <button type="button" className="btn btn-teal" disabled={busy} onClick={() => void handleUpdate("RESOLVE")} style={{ flex: 1 }}>
+                        Resolve ✓
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
