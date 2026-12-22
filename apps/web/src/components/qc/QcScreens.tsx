@@ -885,6 +885,11 @@ export function QcQuarantineQueue() {
     setDamageQty(0);
     setQNote('');
     setError(null);
+    setTimeout(() => {
+      const el = document.getElementById('qc-quarantine-release-input');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      el?.focus();
+    }, 40);
   };
 
   const handleResolveQuarantine = async () => {
@@ -977,8 +982,15 @@ export function QcQuarantineQueue() {
                         <td><Badge tone="amber">{lot.quarantinedQty} units</Badge></td>
                         <td>{lot.holdReason}</td>
                         <td>
-                          <button type="button" className="qc-btn primary" onClick={() => pickLot(lot)}>
-                            Inspect Lot →
+                          <button
+                            type="button"
+                            className={selectedLot?.variantId === lot.variantId ? 'qc-btn success' : 'qc-btn primary'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              pickLot(lot);
+                            }}
+                          >
+                            {selectedLot?.variantId === lot.variantId ? 'Inspecting ✓' : 'Inspect Lot →'}
                           </button>
                         </td>
                       </tr>
@@ -1047,55 +1059,60 @@ export function QcQuarantineQueue() {
                 </div>
               </div>
 
-              <div style={{ marginTop: 14 }}>
-                <label className="qc-eyebrow">1. APPROVE &amp; RELEASE TO SELLABLE STOCK</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={selectedLot.quarantinedQty}
-                  className="qc-input"
-                  style={{ width: '100%', marginTop: 4 }}
-                  value={releaseQty}
-                  onChange={(e) => {
-                    const r = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
-                    setReleaseQty(r);
-                    if (r + damageQty > selectedLot.quarantinedQty) {
-                      setDamageQty(selectedLot.quarantinedQty - r);
-                    }
-                  }}
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
+                <div>
+                  <label className="qc-eyebrow">1. APPROVE &amp; RELEASE (SELLABLE)</label>
+                  <input
+                    id="qc-quarantine-release-input"
+                    type="number"
+                    min={0}
+                    max={selectedLot.quarantinedQty}
+                    className="qc-input"
+                    style={{ width: '100%', marginTop: 4 }}
+                    value={releaseQty}
+                    onChange={(e) => {
+                      const r = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
+                      setReleaseQty(r);
+                      if (r + damageQty > selectedLot.quarantinedQty) {
+                        setDamageQty(selectedLot.quarantinedQty - r);
+                      }
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label className="qc-eyebrow">2. REJECT AS DAMAGED</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={selectedLot.quarantinedQty}
+                    className="qc-input"
+                    style={{ width: '100%', marginTop: 4 }}
+                    value={damageQty}
+                    onChange={(e) => {
+                      const d = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
+                      setDamageQty(d);
+                      if (releaseQty + d > selectedLot.quarantinedQty) {
+                        setReleaseQty(selectedLot.quarantinedQty - d);
+                      }
+                    }}
+                  />
+                </div>
               </div>
 
-              <div style={{ marginTop: 10 }}>
-                <label className="qc-eyebrow">2. REJECT AS DAMAGED (FOR STOCK WRITE-OFF)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={selectedLot.quarantinedQty}
-                  className="qc-input"
-                  style={{ width: '100%', marginTop: 4 }}
-                  value={damageQty}
-                  onChange={(e) => {
-                    const d = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
-                    setDamageQty(d);
-                    if (releaseQty + d > selectedLot.quarantinedQty) {
-                      setReleaseQty(selectedLot.quarantinedQty - d);
-                    }
-                  }}
-                />
+              <div style={{ fontSize: 12, fontWeight: 700, marginTop: 6, color: '#334155' }}>
+                Resolving {releaseQty + damageQty} of {selectedLot.quarantinedQty} units ({selectedLot.quarantinedQty - (releaseQty + damageQty)} stay in quarantine)
               </div>
 
-              <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 8, color: '#334155' }}>
-                Resolving {releaseQty + damageQty} of {selectedLot.quarantinedQty} quarantined units ({selectedLot.quarantinedQty - (releaseQty + damageQty)} will remain in quarantine)
-              </div>
-
-              <div style={{ marginTop: 12 }}>
+              <div style={{ marginTop: 8 }}>
                 <label className="qc-eyebrow">QC INSPECTION FINDINGS *</label>
                 <textarea
                   className="qc-textarea"
+                  rows={2}
+                  style={{ minHeight: 58 }}
                   value={qNote}
                   onChange={(e) => setQNote(e.target.value)}
-                  placeholder="e.g. Secondary seal & viscosity test passed on 4 bottles; 2 bottles cap seal compromised."
+                  placeholder="e.g. 5 bottles seal passed; 2 bottles cap cracked."
                 />
               </div>
 
@@ -1104,7 +1121,7 @@ export function QcQuarantineQueue() {
                 className="qc-btn primary qc-full-btn"
                 disabled={busy}
                 onClick={() => void handleResolveQuarantine()}
-                style={{ marginTop: 12 }}
+                style={{ marginTop: 10 }}
               >
                 {busy ? 'Updating Stock Ledger...' : 'Confirm QC Quarantine Decision →'}
               </button>
