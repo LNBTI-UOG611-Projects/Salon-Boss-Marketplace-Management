@@ -608,18 +608,19 @@ export class QcService {
           const ordItem = itemMap.get(l.orderItemId);
           if (!ordItem?.variantId) continue;
           const lvl = await tx.inventoryLevel.findUnique({ where: { variantId: ordItem.variantId } });
-          if (lvl && lvl.physicalQty - lvl.damagedQty - lvl.quarantinedQty >= l.failedQty) {
-            await this.inventory.applyMovement(tx, {
-              variantId: ordItem.variantId,
-              kind: 'QUARANTINED',
-              quarantinedDelta: l.failedQty,
-              orderId: order.id,
-              actorId: user.id,
-              protectAvailable: false,
-              reason: `QC Failed ${ordNum} (${qcNumber(inspection.number)}): ${clean(l.defectNote) ?? clean(dto.note) ?? 'Defective units moved to Quarantine'}`,
-            });
-            quarantinedSkus.push(`${ordItem.sku} (${l.failedQty}u)`);
-          }
+          const unquarantinedPhysical = (lvl?.physicalQty ?? 0) - (lvl?.damagedQty ?? 0) - (lvl?.quarantinedQty ?? 0);
+          const physicalTopUp = Math.max(0, l.failedQty - unquarantinedPhysical);
+          await this.inventory.applyMovement(tx, {
+            variantId: ordItem.variantId,
+            kind: 'QUARANTINED',
+            physicalDelta: physicalTopUp,
+            quarantinedDelta: l.failedQty,
+            orderId: order.id,
+            actorId: user.id,
+            protectAvailable: false,
+            reason: `QC Failed ${ordNum} (${qcNumber(inspection.number)}): ${clean(l.defectNote) ?? clean(dto.note) ?? 'Defective units moved to Quarantine'}`,
+          });
+          quarantinedSkus.push(`${ordItem.sku} (${l.failedQty}u)`);
         }
 
         // 3. Raise STOCK BusinessException so Stock Manager sees it on Dashboard & Exceptions console

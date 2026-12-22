@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import type { ReturnBoardDto, ReturnCaseDto } from '@bossone/shared';
@@ -152,7 +151,7 @@ export function QcDashboard() {
               <span className="qc-alert-text">
                 <strong>{lot.sku} · {lot.productName}</strong> has <strong>{lot.quarantinedQty} units</strong> in Quarantine Bay awaiting QC clearance ({lot.holdReason}).
               </span>
-              <Link href="/qc/returns?tab=quarantine">Inspect Quarantine →</Link>
+              <Link href="/qc/quarantine">Inspect Quarantine →</Link>
             </div>
           ))}
           {(st?.reinspectionCount ?? 0) > 0 && (
@@ -249,13 +248,13 @@ export function QcDashboard() {
               <h2 className="qc-section-title">Returns & Quarantine Queue</h2>
               <p className="qc-section-subtitle">Customer returns & quarantined warehouse SKUs awaiting QC.</p>
             </div>
-            <Link href="/qc/returns" className="qc-section-link">
-              Open Returns & Quarantine →
+            <Link href="/qc/quarantine" className="qc-section-link">
+              Open Quarantine Lots →
             </Link>
           </div>
           <div className="qc-return-mini-list">
             {qLots.map((lot) => (
-              <Link href="/qc/returns?tab=quarantine" className="qc-return-mini" key={lot.variantId}>
+              <Link href="/qc/quarantine" className="qc-return-mini" key={lot.variantId}>
                 <span className="qc-return-icon">⚑</span>
                 <span className="qc-return-mini-copy">
                   <strong>{lot.sku} · {lot.productName}</strong>
@@ -431,10 +430,6 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
       })
     : false;
 
-  const totalFailedUnits = detail
-    ? detail.items.reduce((sum, it) => sum + (lineState[it.orderItemId]?.failedQty ?? 0), 0)
-    : 0;
-
   const cannotPassOrder = hasFailedUnits || hasUncheckedCriteria;
 
   const submit = async (result: 'PASSED' | 'FAILED') => {
@@ -607,35 +602,26 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
             </div>
 
             {detail.status === 'PICKED' && !detail.segregationBlocked && (
-              <>
-                {cannotPassOrder && (
-                  <div className="qc-note" style={{ marginTop: 12, borderColor: '#f59e0b', background: '#fffbeb', color: '#92400e', fontWeight: 600 }}>
-                    ⚠ <strong>Pass Disabled:</strong> {totalFailedUnits > 0 ? `${totalFailedUnits} failed/defective unit(s) recorded` : 'One or more 5-point checks are unchecked'}. An order with failed units or failed checks cannot be marked QC Passed — click <strong>Fail → Return to Stock Manager &amp; Quarantine Defective Units</strong> below.
-                  </div>
-                )}
-                <div className="qc-inline-actions" style={{ marginTop: 14 }}>
-                  <button
-                    type="button"
-                    className="qc-btn danger"
-                    disabled={busy || !cannotPassOrder}
-                    title={!cannotPassOrder ? 'Enter failed unit count or uncheck a failed 5-point check first' : undefined}
-                    style={!cannotPassOrder ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
-                    onClick={() => void submit('FAILED')}
-                  >
-                    {busy && cannotPassOrder ? 'Recording Failure & Quarantine...' : 'Fail → Return to Stock Manager & Quarantine Defective Units'}
-                  </button>
-                  <button
-                    type="button"
-                    className="qc-btn success"
-                    disabled={busy || cannotPassOrder}
-                    title={cannotPassOrder ? 'Cannot pass an order with failed units or unchecked 5-point checks' : undefined}
-                    style={cannotPassOrder ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
-                    onClick={() => void submit('PASSED')}
-                  >
-                    {busy && !cannotPassOrder ? 'Recording...' : 'Pass Order & Issue QC Sticker →'}
-                  </button>
-                </div>
-              </>
+              <div className="qc-inline-actions" style={{ marginTop: 14 }}>
+                <button
+                  type="button"
+                  className="qc-btn danger"
+                  disabled={busy || !cannotPassOrder}
+                  style={!cannotPassOrder ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+                  onClick={() => void submit('FAILED')}
+                >
+                  {busy && cannotPassOrder ? 'Recording Failure & Quarantine...' : 'Fail → Return to Stock Manager & Quarantine Defective Units'}
+                </button>
+                <button
+                  type="button"
+                  className="qc-btn success"
+                  disabled={busy || cannotPassOrder}
+                  style={cannotPassOrder ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+                  onClick={() => void submit('PASSED')}
+                >
+                  {busy && !cannotPassOrder ? 'Recording...' : 'Pass Order & Issue QC Sticker →'}
+                </button>
+              </div>
             )}
           </section>
         </div>
@@ -740,15 +726,123 @@ export function QcHandover() {
 }
 
 /* ==========================================================================
- * 6. Customer Returns & Warehouse Quarantine Lots (`/qc/returns`)
+ * 6A. Customer Return Inspections (`/qc/returns`)
  * ========================================================================== */
 
 export function QcReturnQueue() {
-  const searchParams = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'quarantine' ? 'quarantine' : 'returns';
-  const [activeTab, setActiveTab] = useState<'returns' | 'quarantine'>(initialTab);
-
   const [board, setBoard] = useState<ReturnBoardDto | null>(null);
+  const [filter, setFilter] = useState<'AWAITING' | 'VERIFIED'>('AWAITING');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadReturns = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setBoard(await returnsApi.board({ status: 'ALL' }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadReturns();
+  }, [loadReturns]);
+
+  const awaitingRows = (board?.rows ?? []).filter((r) => r.status === 'RECEIVED');
+  const verifiedRows = (board?.rows ?? []).filter((r) => r.status === 'QC_VERIFIED' || r.status === 'CLASSIFIED' || r.status === 'CLOSED');
+  const visibleRows = filter === 'AWAITING' ? awaitingRows : verifiedRows;
+
+  return (
+    <div className="qc-page">
+      <PageHeader
+        title="Customer Return Inspections"
+        description="Verify physical condition of returned salon parcels received at dock before Stock Manager classification."
+        crumbs={['Dashboard', 'Return Inspections']}
+        actions={
+          <>
+            <Link href="/qc/quarantine" className="qc-btn">
+              Open Quarantine Lots →
+            </Link>
+            <button type="button" className="qc-btn" onClick={() => void loadReturns()}>
+              ↻ Refresh
+            </button>
+          </>
+        }
+      />
+
+      {error && <div className="qc-note" style={{ color: '#dc2626', fontWeight: 700, marginBottom: 12 }}>{error}</div>}
+
+      <div className="qc-filter-chips" style={{ marginBottom: 14 }}>
+        <button
+          type="button"
+          className={`qc-filter-chip${filter === 'AWAITING' ? ' active' : ''}`}
+          onClick={() => setFilter('AWAITING')}
+        >
+          Awaiting QC Verification ({awaitingRows.length})
+        </button>
+        <button
+          type="button"
+          className={`qc-filter-chip${filter === 'VERIFIED' ? ' active' : ''}`}
+          onClick={() => setFilter('VERIFIED')}
+        >
+          Verified History ({verifiedRows.length})
+        </button>
+      </div>
+
+      <section className="qc-card">
+        <div className="qc-section-head">
+          <div>
+            <h2 className="qc-section-title">
+              {filter === 'AWAITING' ? 'Returns Awaiting QC Verification' : 'Verified Return Cases'}{' '}
+              <Badge tone={filter === 'AWAITING' ? 'amber' : 'green'}>{visibleRows.length}</Badge>
+            </h2>
+            <p className="qc-section-subtitle">
+              Once QC verifies physical condition, the case moves to Stock Manager → Quarantine &amp; Returns for Restock / Quarantine / Damaged classification.
+            </p>
+          </div>
+        </div>
+        <div className="qc-table-wrap">
+          <table className="qc-table">
+            <thead>
+              <tr><th>RMA</th><th>Order</th><th>Customer</th><th>Units</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              {loading && !board ? (
+                <tr><td colSpan={6}>Loading returns...</td></tr>
+              ) : !visibleRows.length ? (
+                <tr><td colSpan={6}>No return cases in this view.</td></tr>
+              ) : (
+                visibleRows.map((r) => (
+                  <tr key={r.id}>
+                    <td><Link className="qc-order-link" href={`/qc/returns/${r.id}`}>{r.reference}</Link></td>
+                    <td>{r.orderNumber}</td>
+                    <td>{r.customer ?? 'Salon'}</td>
+                    <td>{r.units}</td>
+                    <td><Badge tone={r.status === 'RECEIVED' ? 'amber' : 'green'}>{r.status}</Badge></td>
+                    <td>
+                      <Link className="qc-btn primary" href={`/qc/returns/${r.id}`}>
+                        {r.status === 'RECEIVED' ? 'Verify Return →' : 'View Verified'}
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ==========================================================================
+ * 6B. Warehouse Quarantine Lots (`/qc/quarantine`)
+ * ========================================================================== */
+
+export function QcQuarantineQueue() {
   const [qBoard, setQBoard] = useState<QcQuarantineBoardDto | null>(null);
   const [selectedLot, setSelectedLot] = useState<QcQuarantineLotDto | null>(null);
   const [releaseQty, setReleaseQty] = useState(0);
@@ -760,19 +854,11 @@ export function QcReturnQueue() {
   const [toast, setToast] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (searchParams.get('tab') === 'quarantine') setActiveTab('quarantine');
-  }, [searchParams]);
-
-  const loadAll = useCallback(async () => {
+  const loadQuarantine = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [retRes, quarRes] = await Promise.all([
-        returnsApi.board({ status: 'ALL' }),
-        qcApi.quarantine(),
-      ]);
-      setBoard(retRes);
+      const quarRes = await qcApi.quarantine();
       setQBoard(quarRes);
       if (quarRes.lots.length > 0) {
         const first = quarRes.lots[0];
@@ -790,8 +876,8 @@ export function QcReturnQueue() {
   }, []);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    void loadQuarantine();
+  }, [loadQuarantine]);
 
   const pickLot = (lot: QcQuarantineLotDto) => {
     setSelectedLot(lot);
@@ -823,7 +909,7 @@ export function QcReturnQueue() {
         `✓ ${selectedLot.sku}: ${releaseQty} units released to Sellable Stock, ${damageQty} units marked Damaged! Stock Manager inventory updated live.`,
       );
       setQNote('');
-      await loadAll();
+      await loadQuarantine();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -831,16 +917,14 @@ export function QcReturnQueue() {
     }
   };
 
-  const returnRows = (board?.rows ?? []).filter((r) => r.status === 'RECEIVED' || r.status === 'QC_VERIFIED');
-
   return (
     <div className="qc-page">
       <PageHeader
-        title="Customer Returns & Warehouse Quarantine"
-        description="Verify physical condition of returned salon parcels AND inspect quarantined warehouse stock lots awaiting QC clearance."
-        crumbs={['Dashboard', 'Returns & Quarantine']}
+        title="Warehouse Quarantine Lots"
+        description="Inspect quarantined SKUs (from failed QC order checks, customer returns, or Stock Manager holds) and release good units back to sellable stock or reject defective units as Damaged."
+        crumbs={['Dashboard', 'Quarantine Lots']}
         actions={
-          <button type="button" className="qc-btn" onClick={() => void loadAll()}>
+          <button type="button" className="qc-btn" onClick={() => void loadQuarantine()}>
             ↻ Refresh
           </button>
         }
@@ -848,248 +932,186 @@ export function QcReturnQueue() {
 
       {error && <div className="qc-note" style={{ color: '#dc2626', fontWeight: 700, marginBottom: 12 }}>{error}</div>}
 
-      {/* Switcher Tabs: Customer Returns vs Warehouse Quarantine Lots */}
-      <div className="qc-filter-chips" style={{ marginBottom: 14 }}>
-        <button
-          type="button"
-          className={`qc-filter-chip${activeTab === 'returns' ? ' active' : ''}`}
-          onClick={() => setActiveTab('returns')}
-        >
-          Customer Return Cases ({returnRows.length})
-        </button>
-        <button
-          type="button"
-          className={`qc-filter-chip${activeTab === 'quarantine' ? ' active' : ''}`}
-          onClick={() => setActiveTab('quarantine')}
-        >
-          Warehouse Quarantine Lots ({qBoard?.lots.length ?? 0} SKUs · {qBoard?.totalUnits ?? 0} units)
-        </button>
-      </div>
-
-      {activeTab === 'returns' ? (
-        <section className="qc-card">
-          <div className="qc-section-head">
-            <div>
-              <h2 className="qc-section-title">Customer Return Intake Queue</h2>
-              <p className="qc-section-subtitle">
-                Returns received at dock by Stock Manager (`RECEIVED`). Once QC verifies condition, Stock Manager classifies units into Restock / Quarantine / Damaged.
-              </p>
-            </div>
-          </div>
-          <div className="qc-table-wrap">
-            <table className="qc-table">
-              <thead>
-                <tr><th>RMA</th><th>Order</th><th>Customer</th><th>Units</th><th>Status</th><th>Action</th></tr>
-              </thead>
-              <tbody>
-                {loading && !board ? (
-                  <tr><td colSpan={6}>Loading returns...</td></tr>
-                ) : !returnRows.length ? (
-                  <tr><td colSpan={6}>No customer returns currently in QC queue.</td></tr>
-                ) : (
-                  returnRows.map((r) => (
-                    <tr key={r.id}>
-                      <td><Link className="qc-order-link" href={`/qc/returns/${r.id}`}>{r.reference}</Link></td>
-                      <td>{r.orderNumber}</td>
-                      <td>{r.customer ?? 'Salon'}</td>
-                      <td>{r.units}</td>
-                      <td><Badge tone={r.status === 'RECEIVED' ? 'amber' : 'green'}>{r.status}</Badge></td>
-                      <td>
-                        <Link className="qc-btn primary" href={`/qc/returns/${r.id}`}>
-                          {r.status === 'RECEIVED' ? 'Verify Return →' : 'View Verified'}
-                        </Link>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : (
-        <div className="qc-grid-2">
-          <div className="qc-stack">
-            <section className="qc-card">
-              <div className="qc-section-head">
-                <div>
-                  <h2 className="qc-section-title">
-                    Quarantined Warehouse Stock <Badge tone="amber">{qBoard?.totalUnits ?? 0} Units Held</Badge>
-                  </h2>
-                  <p className="qc-section-subtitle">
-                    Live from `inventory_levels.quarantined_qty` (matches Stock Manager Dashboard &quot;Quarantine Lots&quot;).
-                  </p>
-                </div>
-              </div>
-              <div className="qc-table-wrap">
-                <table className="qc-table">
-                  <thead>
-                    <tr>
-                      <th>SKU & Product</th>
-                      <th>Bay / Location</th>
-                      <th>Quarantined</th>
-                      <th>Hold Reason</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {loading && !qBoard ? (
-                      <tr><td colSpan={5}>Loading quarantine lots...</td></tr>
-                    ) : !qBoard?.lots.length ? (
-                      <tr><td colSpan={5}>All warehouse quarantine lots have been cleared! (0 units in quarantine)</td></tr>
-                    ) : (
-                      qBoard.lots.map((lot) => (
-                        <tr
-                          key={lot.variantId}
-                          className={selectedLot?.variantId === lot.variantId ? 'qc-selected-row' : ''}
-                          onClick={() => pickLot(lot)}
-                          style={{ cursor: 'pointer' }}
-                        >
-                          <td>
-                            <span className="qc-cell-strong">{lot.productName}</span>
-                            <span className="qc-cell-note">{lot.sku} · {lot.variantName}</span>
-                          </td>
-                          <td>{lot.location}</td>
-                          <td><Badge tone="amber">{lot.quarantinedQty} units</Badge></td>
-                          <td>{lot.holdReason}</td>
-                          <td>
-                            <button type="button" className="qc-btn primary" onClick={() => pickLot(lot)}>
-                              Inspect Lot →
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            {/* Recent Quarantine Movements */}
-            <section className="qc-card">
-              <div className="qc-section-head">
-                <div>
-                  <h2 className="qc-section-title">Recent Quarantine Ledger Events</h2>
-                  <p className="qc-section-subtitle">Shared immutable `stock_movements` history visible to both QC and Stock Manager.</p>
-                </div>
-              </div>
-              <div className="qc-table-wrap">
-                <table className="qc-table">
-                  <thead>
-                    <tr><th>Time</th><th>SKU</th><th>Event</th><th>Δ Quarantine</th><th>Actor & Note</th></tr>
-                  </thead>
-                  <tbody>
-                    {(qBoard?.history ?? []).map((h) => (
-                      <tr key={h.id}>
-                        <td>{new Date(h.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
-                        <td><strong>{h.sku}</strong></td>
-                        <td><Badge tone={h.kind === 'RELEASED_FROM_QUARANTINE' ? 'green' : h.kind === 'MARKED_DAMAGED' ? 'red' : 'amber'}>{h.kind.replaceAll('_', ' ')}</Badge></td>
-                        <td>{h.quarantinedDelta > 0 ? `+${h.quarantinedDelta}` : h.quarantinedDelta}</td>
-                        <td><strong>{h.actor}:</strong> {h.reason ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </div>
-
-          {/* Right Panel: QC Quarantine Clearance Form */}
-          <aside className="qc-card qc-card-pad">
-            {!selectedLot ? (
-              <div className="qc-empty">Select a quarantined SKU on the left to inspect and clear or reject units.</div>
-            ) : (
-              <>
-                <span className="qc-eyebrow">QC QUARANTINE CLEARANCE</span>
-                <h2 className="qc-section-title" style={{ marginTop: 4 }}>{selectedLot.productName}</h2>
+      <div className="qc-grid-2">
+        <div className="qc-stack">
+          <section className="qc-card">
+            <div className="qc-section-head">
+              <div>
+                <h2 className="qc-section-title">
+                  Quarantined SKUs Awaiting QC <Badge tone="amber">{qBoard?.lots.length ?? 0} Lots · {qBoard?.totalUnits ?? 0} Units</Badge>
+                </h2>
                 <p className="qc-section-subtitle">
-                  <strong>{selectedLot.sku}</strong> · {selectedLot.location}
+                  Live from `inventory_levels.quarantined_qty` — matches Stock Manager Dashboard &quot;Quarantine Lots&quot; 1:1.
                 </p>
+              </div>
+            </div>
+            <div className="qc-table-wrap">
+              <table className="qc-table">
+                <thead>
+                  <tr>
+                    <th>SKU &amp; Product</th>
+                    <th>Bay / Location</th>
+                    <th>Quarantined</th>
+                    <th>Hold / Failure Reason</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading && !qBoard ? (
+                    <tr><td colSpan={5}>Loading quarantine lots...</td></tr>
+                  ) : !qBoard?.lots.length ? (
+                    <tr><td colSpan={5}>All warehouse quarantine lots have been cleared! (0 units in quarantine)</td></tr>
+                  ) : (
+                    qBoard.lots.map((lot) => (
+                      <tr
+                        key={lot.variantId}
+                        className={selectedLot?.variantId === lot.variantId ? 'qc-selected-row' : ''}
+                        onClick={() => pickLot(lot)}
+                        style={{ cursor: 'pointer' }}
+                      >
+                        <td>
+                          <span className="qc-cell-strong">{lot.productName}</span>
+                          <span className="qc-cell-note">{lot.sku} · {lot.variantName}</span>
+                        </td>
+                        <td>{lot.location}</td>
+                        <td><Badge tone="amber">{lot.quarantinedQty} units</Badge></td>
+                        <td>{lot.holdReason}</td>
+                        <td>
+                          <button type="button" className="qc-btn primary" onClick={() => pickLot(lot)}>
+                            Inspect Lot →
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-                <div className="qc-note" style={{ marginTop: 10 }}>
-                  <strong>Held Reason ({selectedLot.heldBy}):</strong> {selectedLot.holdReason}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 12, textAlign: 'center' }}>
-                  <div style={{ padding: 8, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                    <small className="qc-eyebrow">Physical</small>
-                    <div style={{ fontSize: 18, fontWeight: 800 }}>{selectedLot.physicalQty}</div>
-                  </div>
-                  <div style={{ padding: 8, background: '#fffbeb', borderRadius: 8, border: '1px solid #fde68a' }}>
-                    <small className="qc-eyebrow">In Quarantine</small>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: '#b45309' }}>{selectedLot.quarantinedQty}</div>
-                  </div>
-                  <div style={{ padding: 8, background: '#ecfdf5', borderRadius: 8, border: '1px solid #a7f3d0' }}>
-                    <small className="qc-eyebrow">Sellable Now</small>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: '#047857' }}>{selectedLot.availableQty}</div>
-                  </div>
-                </div>
-
-                <div style={{ marginTop: 14 }}>
-                  <label className="qc-eyebrow">1. APPROVE & RELEASE TO SELLABLE STOCK</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={selectedLot.quarantinedQty}
-                    className="qc-input"
-                    style={{ width: '100%', marginTop: 4 }}
-                    value={releaseQty}
-                    onChange={(e) => {
-                      const r = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
-                      setReleaseQty(r);
-                      if (r + damageQty > selectedLot.quarantinedQty) {
-                        setDamageQty(selectedLot.quarantinedQty - r);
-                      }
-                    }}
-                  />
-                </div>
-
-                <div style={{ marginTop: 10 }}>
-                  <label className="qc-eyebrow">2. REJECT AS DAMAGED (FOR STOCK WRITE-OFF)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={selectedLot.quarantinedQty}
-                    className="qc-input"
-                    style={{ width: '100%', marginTop: 4 }}
-                    value={damageQty}
-                    onChange={(e) => {
-                      const d = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
-                      setDamageQty(d);
-                      if (releaseQty + d > selectedLot.quarantinedQty) {
-                        setReleaseQty(selectedLot.quarantinedQty - d);
-                      }
-                    }}
-                  />
-                </div>
-
-                <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 8, color: '#334155' }}>
-                  Resolving {releaseQty + damageQty} of {selectedLot.quarantinedQty} quarantined units ({selectedLot.quarantinedQty - (releaseQty + damageQty)} will remain in quarantine)
-                </div>
-
-                <div style={{ marginTop: 12 }}>
-                  <label className="qc-eyebrow">QC INSPECTION FINDINGS *</label>
-                  <textarea
-                    className="qc-textarea"
-                    value={qNote}
-                    onChange={(e) => setQNote(e.target.value)}
-                    placeholder="e.g. Secondary seal & viscosity test passed on 4 bottles; 2 bottles cap seal compromised."
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  className="qc-btn primary qc-full-btn"
-                  disabled={busy}
-                  onClick={() => void handleResolveQuarantine()}
-                  style={{ marginTop: 12 }}
-                >
-                  {busy ? 'Updating Stock Ledger...' : 'Confirm QC Quarantine Decision →'}
-                </button>
-              </>
-            )}
-          </aside>
+          <section className="qc-card">
+            <div className="qc-section-head">
+              <div>
+                <h2 className="qc-section-title">Recent Quarantine Ledger Events</h2>
+                <p className="qc-section-subtitle">Shared immutable `stock_movements` history visible to both QC and Stock Manager.</p>
+              </div>
+            </div>
+            <div className="qc-table-wrap">
+              <table className="qc-table">
+                <thead>
+                  <tr><th>Time</th><th>SKU</th><th>Event</th><th>Δ Quarantine</th><th>Actor &amp; Note</th></tr>
+                </thead>
+                <tbody>
+                  {(qBoard?.history ?? []).map((h) => (
+                    <tr key={h.id}>
+                      <td>{new Date(h.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                      <td><strong>{h.sku}</strong></td>
+                      <td><Badge tone={h.kind === 'RELEASED_FROM_QUARANTINE' ? 'green' : h.kind === 'MARKED_DAMAGED' ? 'red' : 'amber'}>{h.kind.replaceAll('_', ' ')}</Badge></td>
+                      <td>{h.quarantinedDelta > 0 ? `+${h.quarantinedDelta}` : h.quarantinedDelta}</td>
+                      <td><strong>{h.actor}:</strong> {h.reason ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
-      )}
+
+        <aside className="qc-card qc-card-pad">
+          {!selectedLot ? (
+            <div className="qc-empty">Select a quarantined SKU on the left to inspect and clear or reject units.</div>
+          ) : (
+            <>
+              <span className="qc-eyebrow">QC QUARANTINE CLEARANCE</span>
+              <h2 className="qc-section-title" style={{ marginTop: 4 }}>{selectedLot.productName}</h2>
+              <p className="qc-section-subtitle">
+                <strong>{selectedLot.sku}</strong> · {selectedLot.location}
+              </p>
+
+              <div className="qc-note" style={{ marginTop: 10 }}>
+                <strong>Held Reason ({selectedLot.heldBy}):</strong> {selectedLot.holdReason}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 12, textAlign: 'center' }}>
+                <div style={{ padding: 8, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                  <small className="qc-eyebrow">Physical</small>
+                  <div style={{ fontSize: 18, fontWeight: 800 }}>{selectedLot.physicalQty}</div>
+                </div>
+                <div style={{ padding: 8, background: '#fffbeb', borderRadius: 8, border: '1px solid #fde68a' }}>
+                  <small className="qc-eyebrow">In Quarantine</small>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: '#b45309' }}>{selectedLot.quarantinedQty}</div>
+                </div>
+                <div style={{ padding: 8, background: '#ecfdf5', borderRadius: 8, border: '1px solid #a7f3d0' }}>
+                  <small className="qc-eyebrow">Sellable Now</small>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: '#047857' }}>{selectedLot.availableQty}</div>
+                </div>
+              </div>
+
+              <div style={{ marginTop: 14 }}>
+                <label className="qc-eyebrow">1. APPROVE &amp; RELEASE TO SELLABLE STOCK</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={selectedLot.quarantinedQty}
+                  className="qc-input"
+                  style={{ width: '100%', marginTop: 4 }}
+                  value={releaseQty}
+                  onChange={(e) => {
+                    const r = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
+                    setReleaseQty(r);
+                    if (r + damageQty > selectedLot.quarantinedQty) {
+                      setDamageQty(selectedLot.quarantinedQty - r);
+                    }
+                  }}
+                />
+              </div>
+
+              <div style={{ marginTop: 10 }}>
+                <label className="qc-eyebrow">2. REJECT AS DAMAGED (FOR STOCK WRITE-OFF)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={selectedLot.quarantinedQty}
+                  className="qc-input"
+                  style={{ width: '100%', marginTop: 4 }}
+                  value={damageQty}
+                  onChange={(e) => {
+                    const d = Math.max(0, Math.min(selectedLot.quarantinedQty, Number(e.target.value) || 0));
+                    setDamageQty(d);
+                    if (releaseQty + d > selectedLot.quarantinedQty) {
+                      setReleaseQty(selectedLot.quarantinedQty - d);
+                    }
+                  }}
+                />
+              </div>
+
+              <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 8, color: '#334155' }}>
+                Resolving {releaseQty + damageQty} of {selectedLot.quarantinedQty} quarantined units ({selectedLot.quarantinedQty - (releaseQty + damageQty)} will remain in quarantine)
+              </div>
+
+              <div style={{ marginTop: 12 }}>
+                <label className="qc-eyebrow">QC INSPECTION FINDINGS *</label>
+                <textarea
+                  className="qc-textarea"
+                  value={qNote}
+                  onChange={(e) => setQNote(e.target.value)}
+                  placeholder="e.g. Secondary seal & viscosity test passed on 4 bottles; 2 bottles cap seal compromised."
+                />
+              </div>
+
+              <button
+                type="button"
+                className="qc-btn primary qc-full-btn"
+                disabled={busy}
+                onClick={() => void handleResolveQuarantine()}
+                style={{ marginTop: 12 }}
+              >
+                {busy ? 'Updating Stock Ledger...' : 'Confirm QC Quarantine Decision →'}
+              </button>
+            </>
+          )}
+        </aside>
+      </div>
 
       <Toast text={toast} onClose={() => setToast('')} />
     </div>
