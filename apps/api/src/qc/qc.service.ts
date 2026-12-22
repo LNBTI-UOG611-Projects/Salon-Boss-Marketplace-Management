@@ -306,8 +306,9 @@ export class QcService {
 
     const noteText = clean(dto.note) ?? 'QC quarantine inspection completed';
 
-    await this.prisma.$transaction(async (tx) => {
-      if (dto.releaseQty > 0) {
+    await this.prisma.$transaction(
+      async (tx) => {
+        if (dto.releaseQty > 0) {
         await this.inventory.applyMovement(tx, {
           variantId,
           kind: 'RELEASED_FROM_QUARANTINE',
@@ -368,8 +369,10 @@ export class QcService {
           },
         },
         tx,
-      );
-    });
+        );
+      },
+      { maxWait: 20_000, timeout: 45_000 },
+    );
 
     return this.quarantineBoard();
   }
@@ -513,8 +516,28 @@ export class QcService {
           `Passed + failed quantity (${line.passedQty + line.failedQty}) exceeds collected quantity (${maxCollected}) for ${ordItem.sku}`,
         );
       }
-      if (dto.result === 'PASSED' && line.failedQty > 0) {
-        throw new BadRequestException('Cannot mark overall order QC PASSED while one or more lines have failed units');
+      if (dto.result === 'PASSED') {
+        if (line.failedQty > 0 || line.passedQty !== maxCollected) {
+          throw new BadRequestException(
+            `Cannot mark order QC PASSED while ${ordItem.sku} has failed units (${line.failedQty}) or unverified quantity (${line.passedQty}/${maxCollected})`,
+          );
+        }
+        if (!(line.labelOk && line.quantityOk && line.sealOk && line.conditionOk && line.expiryOk)) {
+          throw new BadRequestException(
+            `Cannot mark order QC PASSED while one or more 5-point checks are unchecked for ${ordItem.sku}`,
+          );
+        }
+      }
+    }
+
+    if (dto.result === 'FAILED') {
+      const anyFailure = dto.lines.some(
+        (l) => l.failedQty > 0 || !(l.labelOk && l.quantityOk && l.sealOk && l.conditionOk && l.expiryOk),
+      );
+      if (!anyFailure) {
+        throw new BadRequestException(
+          'To fail an order, enter at least 1 failed unit or uncheck the failed 5-point quality parameter',
+        );
       }
     }
 
@@ -522,8 +545,9 @@ export class QcService {
     const ordNum = orderNumber(order.number, order.placedAt);
     const sticker = clean(dto.stickerRef) ?? (dto.result === 'PASSED' ? `QC-STK-${order.number}` : null);
 
-    const createdId = await this.prisma.$transaction(async (tx) => {
-      const now = new Date();
+    const createdId = await this.prisma.$transaction(
+      async (tx) => {
+        const now = new Date();
       const inspection = await tx.qcInspection.create({
         data: {
           orderId: order.id,
@@ -635,8 +659,10 @@ export class QcService {
         tx,
       );
 
-      return inspection.id;
-    });
+        return inspection.id;
+      },
+      { maxWait: 20_000, timeout: 45_000 },
+    );
 
     return { inspectionId: createdId, detail: await this.orderDetail(user, orderId) };
   }

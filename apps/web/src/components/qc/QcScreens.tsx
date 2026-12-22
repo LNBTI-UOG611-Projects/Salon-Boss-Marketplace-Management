@@ -417,29 +417,61 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
     void load();
   }, [load]);
 
+  const hasFailedUnits = detail
+    ? detail.items.some((it) => {
+        const s = lineState[it.orderItemId];
+        return (s?.failedQty ?? 0) > 0 || (s?.passedQty ?? it.collectedQty) !== it.collectedQty;
+      })
+    : false;
+
+  const hasUncheckedCriteria = detail
+    ? detail.items.some((it) => {
+        const s = lineState[it.orderItemId];
+        return s ? !(s.labelOk && s.quantityOk && s.sealOk && s.conditionOk && s.expiryOk) : false;
+      })
+    : false;
+
+  const totalFailedUnits = detail
+    ? detail.items.reduce((sum, it) => sum + (lineState[it.orderItemId]?.failedQty ?? 0), 0)
+    : 0;
+
+  const cannotPassOrder = hasFailedUnits || hasUncheckedCriteria;
+
   const submit = async (result: 'PASSED' | 'FAILED') => {
     if (!detail) return;
-    if (result === 'FAILED' && !note.trim()) {
-      setError('Please enter an inspector failure reason/note so Stock Manager knows what to rework.');
+    if (result === 'PASSED' && cannotPassOrder) {
+      setError(
+        'Cannot Pass Order while failed/defective units are recorded or any 5-point check is unchecked. Use "Fail → Return to Stock Manager" instead.',
+      );
       return;
+    }
+    if (result === 'FAILED') {
+      if (!cannotPassOrder) {
+        setError('Enter the failed unit quantity (or uncheck the failed 5-point check) before failing this order.');
+        return;
+      }
+      if (!note.trim()) {
+        setError('Please enter an inspector failure reason/note so Stock Manager knows what to rework.');
+        return;
+      }
     }
     setBusy(true);
     setError(null);
     try {
       const lines = detail.items.map((it) => {
         const s = lineState[it.orderItemId];
-        const failed = result === 'PASSED' ? 0 : (s?.failedQty ?? 0) > 0 ? s!.failedQty : Math.min(1, it.collectedQty);
-        const passed = result === 'PASSED' ? it.collectedQty : Math.max(0, it.collectedQty - failed);
+        const failed = s?.failedQty ?? 0;
+        const passed = s?.passedQty ?? Math.max(0, it.collectedQty - failed);
         return {
           orderItemId: it.orderItemId,
           passedQty: passed,
           failedQty: failed,
           labelOk: s?.labelOk ?? true,
           quantityOk: s?.quantityOk ?? true,
-          sealOk: result === 'FAILED' ? false : (s?.sealOk ?? true),
+          sealOk: s?.sealOk ?? (failed === 0),
           conditionOk: s?.conditionOk ?? true,
           expiryOk: s?.expiryOk ?? true,
-          defectNote: s?.defectNote?.trim() || (result === 'FAILED' ? note.trim() : undefined),
+          defectNote: s?.defectNote?.trim() || (result === 'FAILED' && failed > 0 ? note.trim() : undefined),
         };
       });
       const res = await qcApi.submitInspection(detail.orderId, {
@@ -575,14 +607,35 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
             </div>
 
             {detail.status === 'PICKED' && !detail.segregationBlocked && (
-              <div className="qc-inline-actions" style={{ marginTop: 14 }}>
-                <button type="button" className="qc-btn danger" disabled={busy} onClick={() => void submit('FAILED')}>
-                  Fail → Return to Stock Manager & Quarantine Defective Units
-                </button>
-                <button type="button" className="qc-btn success" disabled={busy} onClick={() => void submit('PASSED')}>
-                  {busy ? 'Recording...' : 'Pass Order & Issue QC Sticker →'}
-                </button>
-              </div>
+              <>
+                {cannotPassOrder && (
+                  <div className="qc-note" style={{ marginTop: 12, borderColor: '#f59e0b', background: '#fffbeb', color: '#92400e', fontWeight: 600 }}>
+                    ⚠ <strong>Pass Disabled:</strong> {totalFailedUnits > 0 ? `${totalFailedUnits} failed/defective unit(s) recorded` : 'One or more 5-point checks are unchecked'}. An order with failed units or failed checks cannot be marked QC Passed — click <strong>Fail → Return to Stock Manager &amp; Quarantine Defective Units</strong> below.
+                  </div>
+                )}
+                <div className="qc-inline-actions" style={{ marginTop: 14 }}>
+                  <button
+                    type="button"
+                    className="qc-btn danger"
+                    disabled={busy || !cannotPassOrder}
+                    title={!cannotPassOrder ? 'Enter failed unit count or uncheck a failed 5-point check first' : undefined}
+                    style={!cannotPassOrder ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                    onClick={() => void submit('FAILED')}
+                  >
+                    {busy && cannotPassOrder ? 'Recording Failure & Quarantine...' : 'Fail → Return to Stock Manager & Quarantine Defective Units'}
+                  </button>
+                  <button
+                    type="button"
+                    className="qc-btn success"
+                    disabled={busy || cannotPassOrder}
+                    title={cannotPassOrder ? 'Cannot pass an order with failed units or unchecked 5-point checks' : undefined}
+                    style={cannotPassOrder ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+                    onClick={() => void submit('PASSED')}
+                  >
+                    {busy && !cannotPassOrder ? 'Recording...' : 'Pass Order & Issue QC Sticker →'}
+                  </button>
+                </div>
+              </>
             )}
           </section>
         </div>
