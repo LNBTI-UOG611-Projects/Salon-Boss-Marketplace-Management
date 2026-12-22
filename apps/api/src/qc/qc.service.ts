@@ -576,6 +576,11 @@ export class QcService {
       });
 
       if (dto.result === 'PASSED') {
+        const systemSticker = `HOLO-${now.getUTCFullYear()}-${String(order.number).padStart(4, '0')}-${String(inspection.number).padStart(3, '0')}`;
+        await tx.qcInspection.update({
+          where: { id: inspection.id },
+          data: { stickerRef: systemSticker },
+        });
         await tx.order.update({
           where: { id: order.id },
           data: { status: 'QC_PASSED' },
@@ -585,7 +590,7 @@ export class QcService {
             orderId: order.id,
             status: 'QC_PASSED',
             actorId: user.id,
-            note: `QC Passed (${qcNumber(inspection.number)}${sticker ? ` · Sticker ${sticker}` : ''})`,
+            note: `QC Passed (${qcNumber(inspection.number)} · Sticker ${systemSticker})`,
           },
         });
       } else {

@@ -133,47 +133,14 @@ export function QcDashboard() {
               ↻ Refresh
             </button>
             <span className="qc-live">
-              <i /> PostgreSQL Live
+              <i /> Station Online
             </span>
-            <Badge tone="green">QC Station Active</Badge>
+            <Badge tone="green">QC Bay Active</Badge>
           </>
         }
       />
 
       {error && <div className="qc-note" style={{ color: '#dc2626' }}>{error}</div>}
-
-      {/* Live Quarantine & Reinspection Alert Strip */}
-      {(qLots.length > 0 || (st?.reinspectionCount ?? 0) > 0 || (st?.returnsAwaitingQc ?? 0) > 0) && (
-        <div className="qc-alert-stack">
-          {qLots.map((lot) => (
-            <div className="qc-alert-row is-amber" key={lot.variantId} style={{ fontSize: 12.5 }}>
-              <span className="qc-alert-tag">QUARANTINE HOLD</span>
-              <span className="qc-alert-text">
-                <strong>{lot.sku} · {lot.productName}</strong> has <strong>{lot.quarantinedQty} units</strong> in Quarantine Bay awaiting QC clearance ({lot.holdReason}).
-              </span>
-              <Link href="/qc/quarantine">Inspect Quarantine →</Link>
-            </div>
-          ))}
-          {(st?.reinspectionCount ?? 0) > 0 && (
-            <div className="qc-alert-row" style={{ fontSize: 12.5 }}>
-              <span className="qc-alert-tag">REINSPECTION</span>
-              <span className="qc-alert-text">
-                <strong>{st?.reinspectionCount} failed order(s)</strong> in the Reinspection & Stock Manager rework loop.
-              </span>
-              <Link href="/qc/reinspections">Open Reinspections →</Link>
-            </div>
-          )}
-          {(st?.returnsAwaitingQc ?? 0) > 0 && (
-            <div className="qc-alert-row is-info" style={{ fontSize: 12.5 }}>
-              <span className="qc-alert-tag">RETURN INTAKE</span>
-              <span className="qc-alert-text">
-                <strong>{st?.returnsAwaitingQc} customer return(s)</strong> received at dock awaiting QC physical verification.
-              </span>
-              <Link href="/qc/returns">Verify Returns →</Link>
-            </div>
-          )}
-        </div>
-      )}
 
       <div className="qc-stat-grid">
         <Stat label="Awaiting inspection" value={st ? String(st.pendingCount) : '—'} note="Packed orders ready for QC" icon="⌛" tone="blue" />
@@ -390,7 +357,10 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
     try {
       const res = await qcApi.orderDetail(orderId);
       setDetail(res);
-      setStickerRef(`HOLO-${res.orderNumber.slice(-4)}`);
+      setStickerRef(
+        res.inspections.find((i) => i.result === 'PASSED')?.stickerRef ??
+          `HOLO-${new Date().getFullYear()}-${res.orderNumber.slice(-4)}`,
+      );
       const map: typeof lineState = {};
       for (const it of res.items) {
         map[it.orderItemId] = {
@@ -592,8 +562,14 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12, marginTop: 14 }}>
               <div>
-                <label className="qc-eyebrow">QC PASS STICKER REF</label>
-                <input className="qc-input" style={{ width: '100%', marginTop: 4 }} value={stickerRef} onChange={(e) => setStickerRef(e.target.value)} />
+                <label className="qc-eyebrow">QC PASS STICKER REF (AUTO-ISSUED)</label>
+                <input
+                  className="qc-input"
+                  readOnly
+                  title="System automatically issues a unique holographic sticker code upon QC Pass"
+                  style={{ width: '100%', marginTop: 4, background: '#eef2f9', color: '#334155', fontWeight: 700, cursor: 'not-allowed' }}
+                  value={cannotPassOrder ? 'Issued only on QC Pass' : `${stickerRef} (System Generated)`}
+                />
               </div>
               <div>
                 <label className="qc-eyebrow">INSPECTOR NOTE (REQUIRED ON FAIL)</label>
@@ -946,7 +922,7 @@ export function QcQuarantineQueue() {
                   Quarantined SKUs Awaiting QC <Badge tone="amber">{qBoard?.lots.length ?? 0} Lots · {qBoard?.totalUnits ?? 0} Units</Badge>
                 </h2>
                 <p className="qc-section-subtitle">
-                  Live from `inventory_levels.quarantined_qty` — matches Stock Manager Dashboard &quot;Quarantine Lots&quot; 1:1.
+                  Synchronized with Stock Manager warehouse quarantine inventory.
                 </p>
               </div>
             </div>
@@ -1005,7 +981,7 @@ export function QcQuarantineQueue() {
             <div className="qc-section-head">
               <div>
                 <h2 className="qc-section-title">Recent Quarantine Ledger Events</h2>
-                <p className="qc-section-subtitle">Shared immutable `stock_movements` history visible to both QC and Stock Manager.</p>
+                <p className="qc-section-subtitle">Shared immutable stock movement history visible to both QC and Stock Manager.</p>
               </div>
             </div>
             <div className="qc-table-wrap">
@@ -1244,7 +1220,7 @@ export function QcReports() {
   const st = board?.stats;
   return (
     <div className="qc-page">
-      <PageHeader title="QC Reports & Performance" description="Live inspection metrics computed from PostgreSQL." crumbs={['Compliance & Audits', 'QC Reports']} />
+      <PageHeader title="QC Reports & Performance" description="Live inspection metrics and first-pass quality indicators." crumbs={['Compliance & Audits', 'QC Reports']} />
       <div className="qc-stat-grid">
         <Stat label="Passed today" value={st ? String(st.passedToday) : '—'} note="Certified orders" icon="✓" tone="green" />
         <Stat label="Failed today" value={st ? String(st.failedToday) : '—'} note="Returned for rework" icon="↻" tone="red" />
@@ -1260,7 +1236,7 @@ export function QcActivity() {
   const rows = board?.history ?? [];
   return (
     <div className="qc-page">
-      <PageHeader title="QC Activity & Audit History" description="Chronological history of all QC inspections recorded in PostgreSQL." crumbs={['Compliance & Audits', 'Activity History']} />
+      <PageHeader title="QC Activity & Audit History" description="Chronological audit history of all completed QC inspections." crumbs={['Compliance & Audits', 'Activity History']} />
       <section className="qc-card">
         <div className="qc-table-wrap">
           <table className="qc-table">
