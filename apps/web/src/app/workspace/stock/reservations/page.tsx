@@ -88,7 +88,7 @@ export default function ReservationsOrdersPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-teal)", letterSpacing: "0.06em" }}>
-            RESERVATIONS & ORDER COLLECTION • LIVE POSTGRESQL
+            RESERVATIONS & ORDER COLLECTION • COLOMBO CENTRAL DC
           </div>
           <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", marginTop: 2 }}>
             Order Stock Collection

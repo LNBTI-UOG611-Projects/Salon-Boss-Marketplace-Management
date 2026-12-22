@@ -83,7 +83,7 @@ export default function WarehouseLotsPage() {
         quantity: Number(quantity),
         reason: reason.trim(),
       });
-      setNotice(`Recorded ${action} of ${quantity} units for ${detail.row.sku} in PostgreSQL ledger.`);
+      setNotice(`Recorded ${action} of ${quantity} units for ${detail.row.sku} in stock ledger.`);
       setReason("");
       await loadDetail(detail.row.sku);
     } catch (err) {
@@ -255,7 +255,7 @@ export default function WarehouseLotsPage() {
               Record Stock Movement
             </div>
             <p style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 14 }}>
-              Writes directly to PostgreSQL `stock_movements` & updates `inventory_levels` atomically.
+              Records an immutable stock movement and updates warehouse inventory levels atomically.
             </p>
 
             <div style={{ marginBottom: 12 }}>

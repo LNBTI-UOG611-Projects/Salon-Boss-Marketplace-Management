@@ -103,7 +103,7 @@ export default function CustomerReturnsPage() {
         lines,
         note: classifyNote.trim(),
       });
-      setNotice(`${updated.reference} classified in PostgreSQL — stock ledger updated & handed to Accountant for closing.`);
+      setNotice(`${updated.reference} classified — stock ledger updated & handed to Accountant for closing.`);
       setSelectedCase(updated);
       setPanelMode("audit");
       await load();
@@ -127,7 +127,7 @@ export default function CustomerReturnsPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-teal)", letterSpacing: "0.06em" }}>
-            REVERSE LOGISTICS & QUARANTINE • LIVE POSTGRESQL
+            REVERSE LOGISTICS & QUARANTINE • COLOMBO CENTRAL DC
           </div>
           <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", marginTop: 2 }}>
             Customer Returns & Stock Classification

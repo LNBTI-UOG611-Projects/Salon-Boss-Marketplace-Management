@@ -101,7 +101,7 @@ export default function StockCountsPage() {
       });
       setShowNewModal(false);
       setNewBatchNote("");
-      setNotice(`Created new count batch ${created.reference} in PostgreSQL.`);
+      setNotice(`Created new count batch ${created.reference}.`);
       await load();
       setSelectedId(created.id);
       syncEditor(created);
@@ -149,7 +149,7 @@ export default function StockCountsPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-teal)", letterSpacing: "0.06em" }}>
-            CYCLE AUDIT MODULE • LIVE POSTGRESQL
+            CYCLE AUDIT MODULE • COLOMBO CENTRAL DC
           </div>
           <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", marginTop: 2 }}>
             Physical Stock Count & Reconciliation
@@ -357,7 +357,7 @@ export default function StockCountsPage() {
             <div style={{ maxHeight: 240, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 8, padding: 8, marginBottom: 14 }}>
               {loadingCandidates ? (
                 <div style={{ padding: 16, textAlign: "center", fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Loading warehouse SKUs from PostgreSQL...
+                  Loading warehouse SKUs...
                 </div>
               ) : candidates.length === 0 ? (
                 <div style={{ padding: 16, textAlign: "center", fontSize: 12.5, color: "var(--text-muted)" }}>

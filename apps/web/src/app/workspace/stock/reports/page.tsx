@@ -32,7 +32,7 @@ export default function StockReportsPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-teal)", letterSpacing: "0.06em" }}>
-            WAREHOUSE ANALYTICS & KPI REPORTS • LIVE POSTGRESQL
+            WAREHOUSE ANALYTICS & KPI REPORTS • COLOMBO CENTRAL DC
           </div>
           <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", marginTop: 2 }}>
             Reports & Analytics

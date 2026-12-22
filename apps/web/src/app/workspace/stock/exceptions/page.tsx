@@ -79,7 +79,7 @@ export default function StockExceptionsPage() {
       setShowRaiseModal(false);
       setNewTitle("");
       setNewDetails("");
-      setNotice(`Exception ${created.reference} raised in PostgreSQL.`);
+      setNotice(`Exception ${created.reference} recorded and routed.`);
       await load();
       setSelected(created);
     } catch (err) {
@@ -115,7 +115,7 @@ export default function StockExceptionsPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--status-red)", letterSpacing: "0.06em" }}>
-            STOCK EXCEPTION CONSOLE • LIVE POSTGRESQL
+            STOCK EXCEPTION CONSOLE • COLOMBO CENTRAL DC
           </div>
           <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", marginTop: 2 }}>
             Warehouse Exceptions & Escalations

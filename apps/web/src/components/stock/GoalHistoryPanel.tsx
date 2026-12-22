@@ -22,7 +22,7 @@ export function GoalHistoryPanel() {
     <div style={{ height: "100%", overflowY: "auto", padding: 20, background: "var(--bg-base)" }}>
       <div style={{ marginBottom: 16 }}>
         <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-teal)", letterSpacing: "0.06em" }}>
-          GOAL HISTORY & OWNER REVIEWS • LIVE POSTGRESQL
+          GOAL HISTORY & OWNER REVIEWS • COLOMBO CENTRAL DC
         </div>
         <h1 style={{ fontSize: 24, fontWeight: 800, color: "var(--text-primary)", marginTop: 2 }}>
           Goal History

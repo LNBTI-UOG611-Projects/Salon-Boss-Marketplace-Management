@@ -160,7 +160,7 @@ export default function StockDashboard() {
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
           <span className="live-dot" />
           <span style={{ fontSize: 11, color: "var(--accent-teal)", fontWeight: 700 }}>
-            Live • {data?.hub ?? "Colombo Central DC • WH01"} • PostgreSQL Connected
+            Live • {data?.hub ?? "Colombo Central DC • WH01"} • Shift A
           </span>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
