@@ -495,6 +495,12 @@ export class QcService {
     });
     if (!order) throw new NotFoundException('Order not found');
     if (order.status !== 'PICKED') {
+      if (dto.result === 'PASSED' && order.status === 'QC_PASSED') {
+        return {
+          inspectionId: order.qcInspections[0]?.id ?? '',
+          detail: await this.orderDetail(user, orderId),
+        };
+      }
       throw new ConflictException(`Order is currently ${order.status}; only PICKED orders can be QC-inspected`);
     }
 
@@ -543,57 +549,56 @@ export class QcService {
 
     const hadPriorFailure = order.qcInspections[0]?.result === 'FAILED';
     const ordNum = orderNumber(order.number, order.placedAt);
-    const sticker = clean(dto.stickerRef) ?? (dto.result === 'PASSED' ? `QC-STK-${order.number}` : null);
+    const nowYear = new Date().getUTCFullYear();
+    const systemSticker =
+      dto.result === 'PASSED'
+        ? `HOLO-${nowYear}-${String(order.number).padStart(4, '0')}`
+        : null;
 
     const createdId = await this.prisma.$transaction(
       async (tx) => {
         const now = new Date();
-      const inspection = await tx.qcInspection.create({
-        data: {
-          orderId: order.id,
-          result: dto.result,
-          reinspection: hadPriorFailure,
-          inspectorId: user.id,
-          startedAt: now,
-          completedAt: now,
-          stickerRef: sticker,
-          note: clean(dto.note),
-          lines: {
-            create: dto.lines.map((l) => ({
-              orderItemId: l.orderItemId,
-              passedQty: l.passedQty,
-              failedQty: l.failedQty,
-              labelOk: l.labelOk,
-              quantityOk: l.quantityOk,
-              sealOk: l.sealOk,
-              conditionOk: l.conditionOk,
-              expiryOk: l.expiryOk,
-              defectNote: clean(l.defectNote),
-              checkedAt: now,
-            })),
-          },
-        },
-      });
-
-      if (dto.result === 'PASSED') {
-        const systemSticker = `HOLO-${now.getUTCFullYear()}-${String(order.number).padStart(4, '0')}-${String(inspection.number).padStart(3, '0')}`;
-        await tx.qcInspection.update({
-          where: { id: inspection.id },
-          data: { stickerRef: systemSticker },
-        });
-        await tx.order.update({
-          where: { id: order.id },
-          data: { status: 'QC_PASSED' },
-        });
-        await tx.orderEvent.create({
+        const inspection = await tx.qcInspection.create({
           data: {
             orderId: order.id,
-            status: 'QC_PASSED',
-            actorId: user.id,
-            note: `QC Passed (${qcNumber(inspection.number)} · Sticker ${systemSticker})`,
+            result: dto.result,
+            reinspection: hadPriorFailure,
+            inspectorId: user.id,
+            startedAt: now,
+            completedAt: now,
+            stickerRef: systemSticker,
+            note: clean(dto.note),
+            lines: {
+              create: dto.lines.map((l) => ({
+                orderItemId: l.orderItemId,
+                passedQty: l.passedQty,
+                failedQty: l.failedQty,
+                labelOk: l.labelOk,
+                quantityOk: l.quantityOk,
+                sealOk: l.sealOk,
+                conditionOk: l.conditionOk,
+                expiryOk: l.expiryOk,
+                defectNote: clean(l.defectNote),
+                checkedAt: now,
+              })),
+            },
           },
         });
-      } else {
+
+        if (dto.result === 'PASSED') {
+          await tx.order.update({
+            where: { id: order.id },
+            data: { status: 'QC_PASSED' },
+          });
+          await tx.orderEvent.create({
+            data: {
+              orderId: order.id,
+              status: 'QC_PASSED',
+              actorId: user.id,
+              note: `QC Passed (${qcNumber(inspection.number)} · Sticker ${systemSticker})`,
+            },
+          });
+        } else {
         // 1. Return custody of packing back to Stock Manager (Order Preparation rework)
         if (order.packing) {
           await tx.orderPacking.update({
@@ -660,7 +665,7 @@ export class QcService {
           action: `qc.inspection_${dto.result.toLowerCase()}`,
           entityType: 'QcInspection',
           entityId: inspection.id,
-          newValues: { orderNumber: ordNum, result: dto.result, stickerRef: sticker },
+          newValues: { orderNumber: ordNum, result: dto.result, stickerRef: systemSticker },
         },
         tx,
       );

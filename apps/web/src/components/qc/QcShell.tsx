@@ -2,10 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { createClient } from '@/lib/supabase';
 import { qcApi, type QcBoardDto } from '@/lib/warehouse-api';
+
+const QC_READ_NOTIFS_KEY = 'bossone_qc_read_notifs_v1';
 
 interface NavItem {
   label: string;
@@ -46,7 +48,15 @@ export function QcShell({ children }: { children: React.ReactNode }) {
   const [isPinned, setIsPinned] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
-  const [readIds, setReadIds] = useState<string[]>([]);
+  const [readIds, setReadIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(QC_READ_NOTIFS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [board, setBoard] = useState<QcBoardDto | null>(null);
   const [profile, setProfile] = useState({ name: 'Quality Controller', email: 'qc@bossone.test', initials: 'QC' });
 
@@ -55,6 +65,25 @@ export function QcShell({ children }: { children: React.ReactNode }) {
 
   const expanded = isPinned || isHovered;
   const stats = board?.stats ?? null;
+
+  const persistReadIds = useCallback((updater: (prev: string[]) => string[]) => {
+    setReadIds((prev) => {
+      const next = Array.from(new Set(updater(prev)));
+      try {
+        window.localStorage.setItem(QC_READ_NOTIFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const refreshBoard = useCallback(() => {
+    void qcApi
+      .board()
+      .then((b) => setBoard(b))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -83,11 +112,24 @@ export function QcShell({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {});
 
-    void qcApi
-      .board()
-      .then((b) => setBoard(b))
-      .catch(() => {});
-  }, [pathname]);
+    refreshBoard();
+  }, [pathname, refreshBoard]);
+
+  // Refresh live sidebar counts & notifications immediately after Pass/Fail/Quarantine/Return actions
+  useEffect(() => {
+    const onUpdated = () => refreshBoard();
+    window.addEventListener('qc-board-updated', onUpdated);
+    return () => window.removeEventListener('qc-board-updated', onUpdated);
+  }, [refreshBoard]);
+
+  // Automatically mark order-specific notifications as read when the inspector opens that order
+  useEffect(() => {
+    const match = /^\/qc\/inspections\/([0-9a-fA-F-]{36})/.exec(pathname);
+    if (match) {
+      const oid = match[1];
+      persistReadIds((prev) => [...prev, `pend-${oid}`, `re-${oid}-ready`, `re-${oid}-wait`]);
+    }
+  }, [pathname, persistReadIds]);
 
   const notifications = useMemo<QcNotificationItem[]>(() => {
     if (!board) return [];
@@ -146,7 +188,7 @@ export function QcShell({ children }: { children: React.ReactNode }) {
   const unreadCount = notifications.filter((n) => n.unread).length;
 
   const markAllRead = () => {
-    setReadIds(notifications.map((n) => n.id));
+    persistReadIds((prev) => [...prev, ...notifications.map((n) => n.id)]);
   };
 
   const sections = useMemo(() => {
@@ -352,8 +394,10 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                     alignItems: 'center',
                   }}
                 >
-                  <strong style={{ fontSize: 13 }}>QC Operational Alerts ({notifications.length})</strong>
-                  {unreadCount > 0 && (
+                  <strong style={{ fontSize: 12.5 }}>
+                    Notifications {unreadCount > 0 ? `(${unreadCount} unread)` : ''}
+                  </strong>
+                  {unreadCount > 0 ? (
                     <button
                       type="button"
                       onClick={markAllRead}
@@ -361,19 +405,21 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                         background: 'none',
                         border: 'none',
                         color: 'var(--qc-blue)',
-                        fontSize: 11.5,
+                        fontSize: 11,
                         fontWeight: 700,
                         cursor: 'pointer',
                       }}
                     >
                       Mark all read
                     </button>
+                  ) : (
+                    <span style={{ fontSize: 11, color: 'var(--qc-muted)' }}>All read</span>
                   )}
                 </div>
 
                 <div style={{ maxHeight: 320, overflowY: 'auto' }}>
                   {notifications.length === 0 ? (
-                    <div style={{ padding: 18, textAlign: 'center', color: 'var(--qc-muted)', fontSize: 12.5 }}>
+                    <div style={{ padding: 18, textAlign: 'center', color: 'var(--qc-muted)', fontSize: 12 }}>
                       No active QC alerts right now.
                     </div>
                   ) : (
@@ -381,31 +427,42 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                       <div
                         key={n.id}
                         onClick={() => {
-                          setReadIds((prev) => (prev.includes(n.id) ? prev : [...prev, n.id]));
+                          persistReadIds((prev) => [...prev, n.id]);
                           setShowNotifications(false);
                           router.push(n.href);
                         }}
                         style={{
-                          padding: '10px 14px',
+                          padding: '9px 13px',
                           borderBottom: '1px solid #eef2f8',
                           cursor: 'pointer',
                           background: n.unread ? '#f4f7ff' : '#fff',
+                          opacity: n.unread ? 1 : 0.72,
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                           <span
                             style={{
                               width: 7,
                               height: 7,
                               borderRadius: '50%',
-                              background:
-                                n.tone === 'critical' ? '#dc2626' : n.tone === 'warning' ? '#d97706' : '#2563eb',
+                              background: !n.unread
+                                ? '#cbd5e1'
+                                : n.tone === 'critical'
+                                  ? '#dc2626'
+                                  : n.tone === 'warning'
+                                    ? '#d97706'
+                                    : '#2563eb',
                               flexShrink: 0,
                             }}
                           />
-                          <strong style={{ fontSize: 12.5, color: '#0f172a' }}>{n.title}</strong>
+                          <strong style={{ fontSize: 12, fontWeight: n.unread ? 700 : 600, color: '#0f172a', flex: 1 }}>
+                            {n.title}
+                          </strong>
+                          {!n.unread && (
+                            <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 600 }}>Read</span>
+                          )}
                         </div>
-                        <div style={{ fontSize: 12, color: '#475569', paddingLeft: 13, lineHeight: 1.4 }}>{n.desc}</div>
+                        <div style={{ fontSize: 11.5, color: '#475569', paddingLeft: 13, lineHeight: 1.4 }}>{n.desc}</div>
                       </div>
                     ))
                   )}

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReturnBoardDto, ReturnCaseDto } from '@bossone/shared';
 import {
   qcApi,
@@ -13,6 +13,12 @@ import {
   type QcQuarantineLotDto,
   type StaffGoalsResponseDto,
 } from '@/lib/warehouse-api';
+
+function notifyQcBoardUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('qc-board-updated'));
+  }
+}
 
 function PageHeader({
   title,
@@ -340,6 +346,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
   const [detail, setDetail] = useState<QcOrderDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState('');
   const [stickerRef, setStickerRef] = useState('');
@@ -403,7 +410,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
   const cannotPassOrder = hasFailedUnits || hasUncheckedCriteria;
 
   const submit = async (result: 'PASSED' | 'FAILED') => {
-    if (!detail) return;
+    if (!detail || submittingRef.current) return;
     if (result === 'PASSED' && cannotPassOrder) {
       setError(
         'Cannot Pass Order while failed/defective units are recorded or any 5-point check is unchecked. Use "Fail → Return to Stock Manager" instead.',
@@ -420,6 +427,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
         return;
       }
     }
+    submittingRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -446,6 +454,9 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
         lines,
       });
       setDetail(res.detail);
+      const savedSticker = res.detail.inspections.find((i) => i.result === 'PASSED')?.stickerRef;
+      if (savedSticker) setStickerRef(savedSticker);
+      notifyQcBoardUpdated();
       setToast(
         result === 'PASSED'
           ? `✓ Order ${detail.orderNumber} certified QC_PASSED! Moved to Passed & Handover (and updated in Stock Manager).`
@@ -454,6 +465,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -521,7 +533,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
                             min={0}
                             max={it.collectedQty}
                             className="qc-input"
-                            style={{ width: 75 }}
+                            style={{ width: 68, minWidth: 68 }}
                             value={s.passedQty}
                             onChange={(e) => {
                               const p = Math.max(0, Math.min(it.collectedQty, Number(e.target.value) || 0));
@@ -535,7 +547,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
                             min={0}
                             max={it.collectedQty}
                             className="qc-input"
-                            style={{ width: 75 }}
+                            style={{ width: 68, minWidth: 68 }}
                             value={s.failedQty}
                             onChange={(e) => {
                               const f = Math.max(0, Math.min(it.collectedQty, Number(e.target.value) || 0));
@@ -544,7 +556,7 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
                           />
                         </td>
                         <td>
-                          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
+                          <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', fontSize: 12 }}>
                             {(['labelOk', 'quantityOk', 'sealOk', 'conditionOk', 'expiryOk'] as const).map((k) => (
                               <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                                 <input type="checkbox" checked={s[k]} onChange={() => toggle(k)} />
@@ -562,13 +574,13 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12, marginTop: 14 }}>
               <div>
-                <label className="qc-eyebrow">QC PASS STICKER REF (AUTO-ISSUED)</label>
+                <label className="qc-eyebrow">QC PASS STICKER REF</label>
                 <input
                   className="qc-input"
                   readOnly
-                  title="System automatically issues a unique holographic sticker code upon QC Pass"
-                  style={{ width: '100%', marginTop: 4, background: '#eef2f9', color: '#334155', fontWeight: 700, cursor: 'not-allowed' }}
-                  value={cannotPassOrder ? 'Issued only on QC Pass' : `${stickerRef} (System Generated)`}
+                  title="Automatically assigned holographic sticker reference upon QC Pass"
+                  style={{ width: '100%', marginTop: 4, background: '#eef2f9', color: '#334155', fontWeight: 700, cursor: 'default' }}
+                  value={cannotPassOrder ? '—' : stickerRef}
                 />
               </div>
               <div>
@@ -886,6 +898,7 @@ export function QcQuarantineQueue() {
         damageQty,
         note: qNote.trim(),
       });
+      notifyQcBoardUpdated();
       setToast(
         `✓ ${selectedLot.sku}: ${releaseQty} units released to Sellable Stock, ${damageQty} units marked Damaged! Stock Manager inventory updated live.`,
       );
@@ -1157,6 +1170,7 @@ export function QcReturnCase({ returnId }: { returnId: string }) {
         note: note.trim() || undefined,
       });
       setRc(updated);
+      notifyQcBoardUpdated();
       setToast(`✓ ${updated.reference} verified! Now queued in Stock Manager → Customer Returns for final stock classification.`);
     } catch (e) {
       setError((e as Error).message);
