@@ -20,7 +20,7 @@ const FORWARD_REQUEST = ['authorization', 'content-type', 'accept', 'accept-lang
 const FORWARD_RESPONSE = ['content-type', 'content-disposition', 'cache-control', 'x-content-type-options', 'retry-after'];
 /** Uploads go straight to storage, so API requests are small. */
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
-const TIMEOUT_MS = 25_000;
+const TIMEOUT_MS = 45_000;
 
 async function forward(request: NextRequest, context: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const { path } = await context.params;
