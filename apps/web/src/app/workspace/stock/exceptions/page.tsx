@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   EXCEPTION_SEVERITIES,
@@ -215,6 +216,35 @@ export default function StockExceptionsPage() {
               {selected.details && (
                 <div style={{ padding: 10, borderRadius: 8, background: "var(--bg-input)", fontSize: 12, marginBottom: 12 }}>
                   {selected.details}
+                </div>
+              )}
+
+              {(selected.product || selected.order) && selected.status !== "RESOLVED" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+                  {selected.product && (
+                    <Link
+                      href={`/workspace/stock/lots?sku=${encodeURIComponent(selected.product.sku)}${selected.type === "DAMAGED_STOCK" ? "&action=WRITE_OFF" : ""}`}
+                      className="btn btn-ghost"
+                      style={{ width: "100%", justifyContent: "space-between", fontSize: 12, textDecoration: "none" }}
+                    >
+                      <span>
+                        {selected.type === "DAMAGED_STOCK"
+                          ? `1. Scrap / Write Off ${selected.product.sku} in Warehouse Lots`
+                          : `Inspect ${selected.product.sku} in Warehouse Lots`}
+                      </span>
+                      <span>→</span>
+                    </Link>
+                  )}
+                  {selected.order && (
+                    <Link
+                      href="/workspace/stock/preparation"
+                      className="btn btn-ghost"
+                      style={{ width: "100%", justifyContent: "space-between", fontSize: 12, textDecoration: "none" }}
+                    >
+                      <span>1. Open {selected.order.number} in Order Preparation</span>
+                      <span>→</span>
+                    </Link>
+                  )}
                 </div>
               )}
 

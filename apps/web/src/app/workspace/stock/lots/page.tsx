@@ -23,6 +23,7 @@ const ACTION_LABELS: Record<StockAction, { label: string; desc: string; color: s
 export default function WarehouseLotsPage() {
   const searchParams = useSearchParams();
   const initialSku = searchParams.get("sku") ?? "";
+  const initialAction = searchParams.get("action") as StockAction | null;
   const preferQuarantine = searchParams.get("quarantine") === "1";
 
   const [skuList, setSkuList] = useState<WarehouseRowDto[]>([]);
@@ -33,7 +34,9 @@ export default function WarehouseLotsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   // Adjustment form state
-  const [action, setAction] = useState<StockAction>("RECEIVE");
+  const [action, setAction] = useState<StockAction>(
+    initialAction && STOCK_ACTIONS.includes(initialAction) ? initialAction : "RECEIVE",
+  );
   const [quantity, setQuantity] = useState<number>(6);
   const [reason, setReason] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);

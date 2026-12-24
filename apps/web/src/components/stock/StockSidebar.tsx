@@ -22,6 +22,8 @@ const ICONS = {
   barChart:   "M18 20V10 M12 20V4 M6 20v-6",
   clock:      "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-6v-4l3-3",
   alert:      "M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z",
+  target:     "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-4a6 6 0 1 0 0-12 6 6 0 0 0 0 12zm0-4a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  history:    "M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z",
 };
 
 interface NavItem {
@@ -45,6 +47,11 @@ const REPORT_NAV: NavItem[] = [
   { label: "Reports & Analytics",    href: "/workspace/stock/reports",     iconPath: ICONS.barChart },
   { label: "Stock Activity History", href: "/workspace/stock/activity",    iconPath: ICONS.clock    },
   { label: "Stock Exceptions",       href: "/workspace/stock/exceptions",  iconPath: ICONS.alert    },
+];
+
+const GOALS_NAV: NavItem[] = [
+  { label: "My Assigned Goals",      href: "/workspace/stock/performance", iconPath: ICONS.target   },
+  { label: "Goal History",           href: "/workspace/stock/goals",       iconPath: ICONS.history  },
 ];
 
 /**
@@ -222,6 +229,41 @@ export function StockSidebar() {
           )}
 
           {REPORT_NAV.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={!expanded ? item.label : undefined}
+                className={`nav-item ${active ? "active" : ""}`}
+                style={{
+                  justifyContent: expanded ? "flex-start" : "center",
+                  padding: expanded ? (active ? "8px 14px 8px 11px" : "8px 14px") : "9px 0",
+                  margin: expanded ? "2px 10px" : "3px 8px",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span style={{ display: "inline-flex", flexShrink: 0 }}>
+                  <Icon d={item.iconPath} size={17} />
+                </span>
+                {expanded && <span>{item.label}</span>}
+              </Link>
+            );
+          })}
+
+          {expanded ? (
+            <div style={{
+              fontSize: 10, fontWeight: 800, letterSpacing: "0.12em",
+              textTransform: "uppercase", color: "#64748b",
+              padding: "14px 16px 4px", whiteSpace: "nowrap",
+            }}>
+              GOALS &amp; PERFORMANCE
+            </div>
+          ) : (
+            <div style={{ height: 1, background: "rgba(255,255,255,0.08)", margin: "10px 14px" }} />
+          )}
+
+          {GOALS_NAV.map((item) => {
             const active = isActive(item.href);
             return (
               <Link

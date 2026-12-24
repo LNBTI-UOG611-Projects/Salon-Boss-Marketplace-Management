@@ -590,7 +590,7 @@ export class WarehouseDashboardService {
     const [receiptsCount, collectionsCount, countsCount, qcCount] = await Promise.all([
       this.prisma.stockReceipt.count({ where: { receivedById: user.id, status: 'CONFIRMED' } }),
       this.prisma.orderCollection.count({ where: { officerId: user.id, status: 'CONFIRMED' } }),
-      this.prisma.stockCount.count({ where: { submittedById: user.id } }),
+      this.prisma.stockCount.count({ where: { submittedById: user.id, status: { not: 'DRAFT' } } }),
       this.prisma.qcInspection.count({ where: { inspectorId: user.id, result: { in: ['PASSED', 'FAILED'] } } }),
     ]);
 

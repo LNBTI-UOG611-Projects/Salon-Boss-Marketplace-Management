@@ -181,7 +181,16 @@ export class CountDraftsService {
    * the screen's own check is a convenience, never the thing that decides.
    */
   async submitDraft(user: AuthUser, id: string): Promise<CountBatchDto> {
-    const row = await this.prisma.stockCount.findUnique({ where: { id }, include: { lines: true } });
+    const row = await this.prisma.stockCount.findUnique({
+      where: { id },
+      include: {
+        lines: {
+          include: {
+            variant: { select: { sku: true, product: { select: { name: true } } } },
+          },
+        },
+      },
+    });
     if (!row) throw new NotFoundException('Stock count not found');
     if (row.status !== 'DRAFT') throw new BadRequestException('This count has already been submitted');
     if (row.submittedById !== user.id) throw new ForbiddenException('That draft belongs to another counter');
@@ -198,14 +207,46 @@ export class CountDraftsService {
     if (blocking.includes('NEGATIVE')) throw new BadRequestException('Counted quantities must be whole numbers of 0 or more');
     if (blocking.includes('REASON_REQUIRED')) throw new BadRequestException('Give a reason for every difference');
 
+    const ref = ownerRef('SC', row.number);
+    const discrepantLines = fresh.filter((l) => l.countedQty !== l.systemQty);
+
     await this.prisma.$transaction(async (tx) => {
       for (const l of fresh) {
         await tx.stockCountLine.update({ where: { id: l.id }, data: { systemQty: l.systemQty } });
       }
       const moved = await tx.stockCount.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'SUBMITTED', submittedAt: new Date() } });
       if (moved.count === 0) throw new BadRequestException('This count has already been submitted');
+
+      for (const l of discrepantLines) {
+        const diff = l.countedQty - l.systemQty;
+        await tx.businessException.create({
+          data: {
+            area: 'STOCK',
+            type: 'COUNT_DISCREPANCY',
+            severity: Math.abs(diff) >= 10 ? 'HIGH' : 'MEDIUM',
+            status: 'OWNER_DECISION_REQUIRED',
+            department: 'STOCK_MANAGER',
+            title: `${l.variant.sku}: Count ${ref} discrepancy (${diff > 0 ? `+${diff}` : diff} units)`,
+            details: `Physical count ${ref} recorded ${l.countedQty} units vs ${l.systemQty} system units for ${l.variant.product.name} (${l.variant.sku}). Reason: ${l.reason ?? 'Floor count variance'}. Escalated to Main Owner for ledger adjustment approval.`,
+            variantId: l.variantId,
+            expectedQty: l.systemQty,
+            actualQty: l.countedQty,
+            proposedPhysicalDelta: diff,
+            raisedById: user.id,
+            actions: {
+              create: {
+                actorId: user.id,
+                actorRoles: [...user.roles],
+                action: 'RAISED',
+                note: `Submitted count ${ref} discrepancy (${diff > 0 ? `+${diff}` : diff} units): ${l.reason ?? 'Variance reported'}`,
+              },
+            },
+          },
+        });
+      }
+
       await this.audit.record(
-        { ...actorOf(user), action: 'stock_count.submit', entityType: 'StockCount', entityId: id, newValues: { lines: fresh.length } },
+        { ...actorOf(user), action: 'stock_count.submit', entityType: 'StockCount', entityId: id, newValues: { lines: fresh.length, discrepancies: discrepantLines.length } },
         tx,
       );
     });
