@@ -1426,7 +1426,7 @@ export function QcGoals() {
                   <div>
                     <strong style={{ fontSize: 13.5 }}>{g.name}</strong>
                     <span className="qc-cell-note">
-                      {g.reference} · Due {new Date(g.deadline).toLocaleDateString()}
+                      {g.reference} · Assigned by {g.assignedBy} · Due {new Date(g.deadline).toLocaleDateString()}
                     </span>
                   </div>
                   <Badge tone={g.status === 'OVERDUE' ? 'red' : 'green'}>{g.status}</Badge>

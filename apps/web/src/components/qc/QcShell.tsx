@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { createClient } from '@/lib/supabase';
-import { qcApi, type QcBoardDto } from '@/lib/warehouse-api';
+import { qcApi, type QcBoardDto, type StaffGoalsResponseDto } from '@/lib/warehouse-api';
 
 const QC_READ_NOTIFS_KEY = 'bossone_qc_read_notifs_v1';
 
@@ -13,7 +13,7 @@ interface NavItem {
   label: string;
   href: string;
   icon: string;
-  countKey?: 'pending' | 'reinspections' | 'handover' | 'returns' | 'quarantine';
+  countKey?: 'pending' | 'reinspections' | 'handover' | 'returns' | 'quarantine' | 'goals';
   tone?: 'red';
   group?: string;
 }
@@ -36,7 +36,7 @@ const navigation: NavItem[] = [
   { label: 'Quarantine Lots', href: '/qc/quarantine', icon: '⚑', countKey: 'quarantine', tone: 'red' },
   { label: 'QC Reports', href: '/qc/reports', icon: '▥', group: 'COMPLIANCE & AUDITS' },
   { label: 'Activity History', href: '/qc/activity', icon: '◷' },
-  { label: 'My Assigned Goals', href: '/qc/goals', icon: '◎', group: 'GOALS & PERFORMANCE' },
+  { label: 'My Assigned Goals', href: '/qc/goals', icon: '◎', countKey: 'goals', group: 'GOALS & PERFORMANCE' },
 ];
 
 export function QcShell({ children }: { children: React.ReactNode }) {
@@ -57,6 +57,7 @@ export function QcShell({ children }: { children: React.ReactNode }) {
     }
   });
   const [board, setBoard] = useState<QcBoardDto | null>(null);
+  const [goalsData, setGoalsData] = useState<StaffGoalsResponseDto | null>(null);
   const [profile, setProfile] = useState({ name: 'Quality Controller', email: 'qc@bossone.test', initials: 'QC' });
 
   const notifRef = useRef<HTMLDivElement>(null);
@@ -81,6 +82,10 @@ export function QcShell({ children }: { children: React.ReactNode }) {
     void qcApi
       .board()
       .then((b) => setBoard(b))
+      .catch(() => {});
+    void qcApi
+      .myGoals()
+      .then((g) => setGoalsData(g))
       .catch(() => {});
   }, []);
 
@@ -121,18 +126,35 @@ export function QcShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('qc-board-updated', onUpdated);
   }, [refreshBoard]);
 
-  // Automatically mark order-specific notifications as read when the inspector opens that order
+  // Automatically mark order-specific or goal notifications as read when the inspector opens them
   useEffect(() => {
     const match = /^\/qc\/inspections\/([0-9a-fA-F-]{36})/.exec(pathname);
     if (match) {
       const oid = match[1];
       persistReadIds((prev) => [...prev, `pend-${oid}`, `re-${oid}-ready`, `re-${oid}-wait`]);
     }
-  }, [pathname, persistReadIds]);
+    if (pathname === '/qc/goals' && goalsData) {
+      const goalIds = goalsData.items
+        .filter((g) => g.status === 'ACTIVE' || g.status === 'OVERDUE')
+        .map((g) => `goal-${g.id}-${g.revisions.length}`);
+      if (goalIds.length > 0) persistReadIds((prev) => [...prev, ...goalIds]);
+    }
+  }, [pathname, goalsData, persistReadIds]);
 
   const notifications = useMemo<QcNotificationItem[]>(() => {
-    if (!board) return [];
     const items: QcNotificationItem[] = [];
+    for (const g of (goalsData?.items ?? []).filter((x) => x.status === 'ACTIVE' || x.status === 'OVERDUE')) {
+      const id = `goal-${g.id}-${g.revisions.length}`;
+      items.push({
+        id,
+        title: `Goal Assigned by ${g.assignedBy}: ${g.name}`,
+        desc: `${g.reference} · Progress ${g.current}/${g.target} (${g.progressPercent}%) · Due ${new Date(g.deadline).toLocaleDateString()}`,
+        tone: g.status === 'OVERDUE' ? 'critical' : 'info',
+        href: '/qc/goals',
+        unread: !readIds.includes(id),
+      });
+    }
+    if (!board) return items;
     for (const ord of board.pending.filter((o) => o.packed)) {
       const id = `pend-${ord.orderId}`;
       items.push({
@@ -182,7 +204,7 @@ export function QcShell({ children }: { children: React.ReactNode }) {
       });
     }
     return items;
-  }, [board, readIds]);
+  }, [board, goalsData, readIds]);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -205,12 +227,15 @@ export function QcShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const badgeCount = (key?: NavItem['countKey']): number | undefined => {
-    if (!stats || !key) return undefined;
+    if (!key) return undefined;
+    if (key === 'goals') return goalsData ? goalsData.summary.active + goalsData.summary.overdue : undefined;
+    if (!stats) return undefined;
     if (key === 'pending') return stats.pendingCount;
     if (key === 'reinspections') return stats.reinspectionCount;
     if (key === 'handover') return stats.handoverReadyCount;
     if (key === 'returns') return stats.returnsAwaitingQc;
-    if (key === 'quarantine') return stats.quarantineLotsCount;
+    if (key === 'quarantine') return stats?.quarantineLotsCount;
+    if (key === 'goals') return goalsData ? goalsData.summary.active + goalsData.summary.overdue : undefined;
     return undefined;
   };
 
