@@ -287,11 +287,26 @@ export default function CustomerReturnsPage() {
                     const verified = l.verifiedQty ?? l.requestedQty;
                     const a = allocMap[l.orderItemId] ?? { restock: 0, quarantine: 0, damaged: 0 };
                     const sum = a.restock + a.quarantine + a.damaged;
-                    const updateField = (field: "restock" | "quarantine" | "damaged", val: number) =>
-                      setAllocMap((prev) => ({
-                        ...prev,
-                        [l.orderItemId]: { ...a, [field]: Math.max(0, val) },
-                      }));
+                    const updateField = (field: "restock" | "quarantine" | "damaged", rawVal: number) => {
+                      const val = Math.max(0, Math.min(verified, Math.floor(rawVal) || 0));
+                      setAllocMap((prev) => {
+                        const cur = prev[l.orderItemId] ?? { restock: verified, quarantine: 0, damaged: 0 };
+                        if (field === "damaged") {
+                          const nextQuar = Math.min(cur.quarantine, verified - val);
+                          const nextRestock = verified - val - nextQuar;
+                          return { ...prev, [l.orderItemId]: { restock: nextRestock, quarantine: nextQuar, damaged: val } };
+                        }
+                        if (field === "quarantine") {
+                          const nextDmg = Math.min(cur.damaged, verified - val);
+                          const nextRestock = verified - val - nextDmg;
+                          return { ...prev, [l.orderItemId]: { restock: nextRestock, quarantine: val, damaged: nextDmg } };
+                        }
+                        const rem = verified - val;
+                        const nextDmg = Math.min(cur.damaged, rem);
+                        const nextQuar = rem - nextDmg;
+                        return { ...prev, [l.orderItemId]: { restock: val, quarantine: nextQuar, damaged: nextDmg } };
+                      });
+                    };
 
                     return (
                       <div key={l.orderItemId} style={{ padding: 12, borderRadius: 8, border: "1px solid var(--border-subtle)", marginBottom: 12 }}>
