@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { PerformanceGoalsPanel } from "@/components/stock/PerformanceGoalsPanel";
 
-export default function GoalHistoryAnalyticsPage() {
-  redirect("/workspace/stock/reports?view=history");
+export default function StockGoalsPage() {
+  return <PerformanceGoalsPanel />;
 }

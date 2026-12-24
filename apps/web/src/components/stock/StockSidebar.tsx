@@ -50,8 +50,7 @@ const REPORT_NAV: NavItem[] = [
 ];
 
 const GOALS_NAV: NavItem[] = [
-  { label: "My Assigned Goals",      href: "/workspace/stock/performance", iconPath: ICONS.target   },
-  { label: "Goal History",           href: "/workspace/stock/goals",       iconPath: ICONS.history  },
+  { label: "My Assigned Goals",      href: "/workspace/stock/goals",       iconPath: ICONS.target   },
 ];
 
 /**
