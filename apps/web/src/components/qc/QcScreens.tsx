@@ -1126,11 +1126,10 @@ export function QcQuarantineQueue() {
 
 export function QcReturnCase({ returnId }: { returnId: string }) {
   const [rc, setRc] = useState<ReturnCaseDto | null>(null);
-  const [good, setGood] = useState(0);
-  const [damaged, setDamaged] = useState(0);
-  const [review, setReview] = useState(0);
+  const [splits, setSplits] = useState<Record<string, { good: number; damaged: number; review: number }>>({});
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const submittingRef = useRef(false);
   const [toast, setToast] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -1139,42 +1138,74 @@ export function QcReturnCase({ returnId }: { returnId: string }) {
       .getOne(returnId)
       .then((res) => {
         setRc(res);
-        const first = res.lines[0];
-        if (first) {
-          setGood(first.qcGoodQty ?? first.requestedQty);
-          setDamaged(first.qcDamagedQty ?? 0);
-          setReview(first.qcReviewQty ?? 0);
+        const init: Record<string, { good: number; damaged: number; review: number }> = {};
+        for (const l of res.lines) {
+          const max = l.verifiedQty ?? l.requestedQty;
+          const d = l.qcDamagedQty ?? 0;
+          const r = l.qcReviewQty ?? 0;
+          const g = l.qcGoodQty ?? Math.max(0, max - d - r);
+          init[l.orderItemId] = { good: g, damaged: d, review: r };
         }
+        setSplits(init);
         setNote(res.qcNote ?? '');
       })
       .catch((e) => setError((e as Error).message));
   }, [returnId]);
 
+  const updateLineSplit = (
+    orderItemId: string,
+    max: number,
+    changed: 'good' | 'damaged' | 'review',
+    rawVal: number,
+  ) => {
+    const val = Math.max(0, Math.min(max, Math.floor(rawVal) || 0));
+    setSplits((prev) => {
+      const cur = prev[orderItemId] ?? { good: max, damaged: 0, review: 0 };
+      if (changed === 'damaged') {
+        const nextReview = Math.min(cur.review, max - val);
+        const nextGood = max - val - nextReview;
+        return { ...prev, [orderItemId]: { good: nextGood, damaged: val, review: nextReview } };
+      }
+      if (changed === 'review') {
+        const nextDamaged = Math.min(cur.damaged, max - val);
+        const nextGood = max - nextDamaged - val;
+        return { ...prev, [orderItemId]: { good: nextGood, damaged: nextDamaged, review: val } };
+      }
+      // changed === 'good'
+      const remaining = max - val;
+      const nextDamaged = Math.min(cur.damaged, remaining);
+      const nextReview = remaining - nextDamaged;
+      return { ...prev, [orderItemId]: { good: val, damaged: nextDamaged, review: nextReview } };
+    });
+  };
+
   const submitVerify = async () => {
-    if (!rc || !rc.lines[0]) return;
-    const total = good + damaged + review;
+    if (!rc || !rc.lines.length || submittingRef.current) return;
+    submittingRef.current = true;
     setBusy(true);
     setError(null);
     try {
       const updated = await returnsApi.qcVerify(rc.id, {
-        lines: [
-          {
-            orderItemId: rc.lines[0].orderItemId,
-            verifiedQty: total,
-            qcGoodQty: good,
-            qcDamagedQty: damaged,
-            qcReviewQty: review,
+        lines: rc.lines.map((l) => {
+          const sp = splits[l.orderItemId] ?? { good: l.requestedQty, damaged: 0, review: 0 };
+          return {
+            orderItemId: l.orderItemId,
+            verifiedQty: sp.good + sp.damaged + sp.review,
+            qcGoodQty: sp.good,
+            qcDamagedQty: sp.damaged,
+            qcReviewQty: sp.review,
             note: note.trim() || undefined,
-          },
-        ],
+          };
+        }),
         note: note.trim() || undefined,
       });
       setRc(updated);
       notifyQcBoardUpdated();
-      setToast(`✓ ${updated.reference} verified! Now queued in Stock Manager → Customer Returns for final stock classification.`);
+      setToast(`✓ ${updated.reference} verified! Now queued in Stock Manager → Quarantine & Returns for final stock classification.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -1183,40 +1214,90 @@ export function QcReturnCase({ returnId }: { returnId: string }) {
     <div className="qc-page">
       <PageHeader
         title={rc ? `Return Verification · ${rc.reference}` : 'Return Verification'}
-        crumbs={['Dashboard', 'Returns & Quarantine', rc?.reference ?? returnId]}
-        actions={<Link href="/qc/returns" className="qc-btn">← Back to Returns & Quarantine</Link>}
+        crumbs={['Dashboard', 'Return Inspections', rc?.reference ?? returnId]}
+        actions={<Link href="/qc/returns" className="qc-btn">← Back to Return Inspections</Link>}
       />
-      {error && <div className="qc-note" style={{ color: '#dc2626' }}>{error}</div>}
-      {rc && rc.lines[0] && (
+      {error && <div className="qc-note" style={{ color: '#dc2626', marginBottom: 12 }}>{error}</div>}
+      {rc && (
         <section className="qc-card qc-card-pad">
-          <h2 className="qc-section-title">{rc.lines[0].productName} ({rc.lines[0].sku})</h2>
-          <p className="qc-section-subtitle">
-            Order {rc.orderNumber} · Status: <strong>{rc.status}</strong> · Customer reported {rc.lines[0].requestedQty} units
-          </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 14 }}>
-            <div>
-              <label className="qc-eyebrow">Good (Recommend Restock)</label>
-              <input type="number" min={0} className="qc-input" style={{ width: '100%' }} value={good} onChange={(e) => setGood(Math.max(0, Number(e.target.value) || 0))} />
-            </div>
-            <div>
-              <label className="qc-eyebrow">Damaged (Recommend Scrap)</label>
-              <input type="number" min={0} className="qc-input" style={{ width: '100%' }} value={damaged} onChange={(e) => setDamaged(Math.max(0, Number(e.target.value) || 0))} />
-            </div>
-            <div>
-              <label className="qc-eyebrow">Needs Review (Recommend Quarantine)</label>
-              <input type="number" min={0} className="qc-input" style={{ width: '100%' }} value={review} onChange={(e) => setReview(Math.max(0, Number(e.target.value) || 0))} />
-            </div>
-          </div>
-          <div style={{ marginTop: 12 }}>
+          {rc.lines.map((line) => {
+            const max = line.verifiedQty ?? line.requestedQty;
+            const sp = splits[line.orderItemId] ?? { good: max, damaged: 0, review: 0 };
+            const isEditable = rc.status === 'RECEIVED';
+            return (
+              <div key={line.orderItemId} style={{ paddingBottom: 12, marginBottom: 12, borderBottom: '1px solid #edf0f6' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                  <div>
+                    <h2 className="qc-section-title">{line.productName} ({line.sku})</h2>
+                    <p className="qc-section-subtitle">
+                      Order {rc.orderNumber} · Status: <strong>{rc.status}</strong> · Returned parcel quantity: <strong>{max} units</strong>
+                    </p>
+                  </div>
+                  <Badge tone="green">
+                    Split Total: {sp.good + sp.damaged + sp.review} / {max} units
+                  </Badge>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 12 }}>
+                  <div>
+                    <label className="qc-eyebrow">Good (Recommend Restock)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={max}
+                      disabled={!isEditable}
+                      className="qc-input"
+                      style={{ width: '100%', marginTop: 4 }}
+                      value={sp.good}
+                      onChange={(e) => updateLineSplit(line.orderItemId, max, 'good', Number(e.target.value))}
+                    />
+                  </div>
+                  <div>
+                    <label className="qc-eyebrow">Damaged (Recommend Scrap)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={max}
+                      disabled={!isEditable}
+                      className="qc-input"
+                      style={{ width: '100%', marginTop: 4 }}
+                      value={sp.damaged}
+                      onChange={(e) => updateLineSplit(line.orderItemId, max, 'damaged', Number(e.target.value))}
+                    />
+                  </div>
+                  <div>
+                    <label className="qc-eyebrow">Needs Review (Recommend Quarantine)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={max}
+                      disabled={!isEditable}
+                      className="qc-input"
+                      style={{ width: '100%', marginTop: 4 }}
+                      value={sp.review}
+                      onChange={(e) => updateLineSplit(line.orderItemId, max, 'review', Number(e.target.value))}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          <div>
             <label className="qc-eyebrow">QC Inspection Findings</label>
-            <textarea className="qc-textarea" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Record seal condition and physical findings..." />
+            <textarea
+              className="qc-textarea"
+              style={{ marginTop: 4 }}
+              disabled={rc.status !== 'RECEIVED'}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. 4 bottles factory-sealed and intact; 2 bottles nozzle broken during transit."
+            />
           </div>
           {rc.status === 'RECEIVED' ? (
             <button type="button" className="qc-btn primary" disabled={busy} onClick={() => void submitVerify()} style={{ marginTop: 12 }}>
               {busy ? 'Submitting...' : 'Submit QC Verification to Stock Manager →'}
             </button>
           ) : (
-            <div className="qc-note" style={{ marginTop: 12 }}>Already verified ({rc.status}) — awaiting Stock Manager classification.</div>
+            <div className="qc-note" style={{ marginTop: 12 }}>Already verified ({rc.status}) — queued in Stock Manager → Quarantine &amp; Returns for final stock classification.</div>
           )}
         </section>
       )}
