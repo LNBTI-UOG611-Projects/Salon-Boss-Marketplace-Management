@@ -37,7 +37,6 @@ const navigation: NavItem[] = [
   { label: 'QC Reports', href: '/qc/reports', icon: '▥', group: 'COMPLIANCE & AUDITS' },
   { label: 'Activity History', href: '/qc/activity', icon: '◷' },
   { label: 'My Assigned Goals', href: '/qc/goals', icon: '◎', group: 'GOALS & PERFORMANCE' },
-  { label: 'Goal History', href: '/qc/goals/history', icon: '▤' },
 ];
 
 export function QcShell({ children }: { children: React.ReactNode }) {

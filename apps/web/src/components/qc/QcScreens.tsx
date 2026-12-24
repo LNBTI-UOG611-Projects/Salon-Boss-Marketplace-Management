@@ -1359,44 +1359,130 @@ export function QcActivity() {
 
 export function QcGoals() {
   const [data, setData] = useState<StaffGoalsResponseDto | null>(null);
+  const [tab, setTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
-    void qcApi.myGoals().then(setData).catch(() => {});
+    void qcApi
+      .myGoals()
+      .then(setData)
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
+
   const active = (data?.items ?? []).filter((g) => g.status === 'ACTIVE' || g.status === 'OVERDUE');
+  const closed = (data?.items ?? []).filter(
+    (g) => g.status === 'COMPLETED' || g.status === 'NOT_COMPLETED' || g.status === 'WITHDRAWN',
+  );
+
   return (
     <div className="qc-page">
-      <PageHeader title="My Assigned Goals" description="Owner-assigned QC targets tracked from live inspection records." crumbs={['Goals & Targets']} />
-      <section className="qc-card qc-card-pad">
-        {!active.length ? <div className="qc-empty">No active QC goals assigned.</div> : active.map((g) => (
-          <div key={g.id} style={{ padding: '12px 0', borderBottom: '1px solid #e2e8f0' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <strong>{g.reference} · {g.name}</strong>
-              <Badge tone="blue">{g.current} / {g.target} ({g.progressPercent}%)</Badge>
-            </div>
-            <div className="qc-progress" style={{ marginTop: 8 }}><span style={{ width: `${g.progressPercent}%` }} /></div>
+      <PageHeader
+        title="My Assigned Goals & History"
+        description="Owner-assigned quality targets and completed goal history."
+        crumbs={['Goals & Performance', 'My Assigned Goals']}
+        actions={
+          <div className="qc-filter-chips">
+            <button
+              type="button"
+              className={`qc-filter-chip${tab === 'ACTIVE' ? ' active' : ''}`}
+              onClick={() => setTab('ACTIVE')}
+            >
+              Active Goals ({active.length})
+            </button>
+            <button
+              type="button"
+              className={`qc-filter-chip${tab === 'HISTORY' ? ' active' : ''}`}
+              onClick={() => setTab('HISTORY')}
+            >
+              Goal History ({closed.length})
+            </button>
           </div>
-        ))}
-      </section>
+        }
+      />
+
+      <div className="qc-stat-grid qc-stat-grid-3">
+        <Stat label="Active targets" value={data ? String(data.summary.active) : '—'} note="Assigned by Owner" icon="◎" tone="blue" />
+        <Stat label="Completed" value={data ? String(data.summary.completed) : '—'} note="Targets achieved" icon="✓" tone="green" />
+        <Stat label="Completion rate" value={data ? `${data.summary.completionPercent}%` : '—'} note="Historical score" icon="▥" tone="blue" />
+      </div>
+
+      {loading && !data ? (
+        <section className="qc-card qc-card-pad">Loading goals...</section>
+      ) : tab === 'ACTIVE' ? (
+        <section className="qc-card qc-card-pad">
+          {!active.length ? (
+            <div className="qc-empty">No active QC goals assigned right now.</div>
+          ) : (
+            active.map((g, idx) => (
+              <div
+                key={g.id}
+                style={{
+                  padding: idx === 0 ? '4px 0 12px' : '12px 0',
+                  borderBottom: idx === active.length - 1 ? 'none' : '1px solid #edf0f6',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>{g.name}</strong>
+                    <span className="qc-cell-note">
+                      {g.reference} · Due {new Date(g.deadline).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <Badge tone={g.status === 'OVERDUE' ? 'red' : 'green'}>{g.status}</Badge>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, marginTop: 8, marginBottom: 4 }}>
+                  <span>{g.current} / {g.target} completed</span>
+                  <span style={{ color: 'var(--qc-blue)' }}>{g.progressPercent}%</span>
+                </div>
+                <div className="qc-progress">
+                  <span style={{ width: `${g.progressPercent}%` }} />
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+      ) : (
+        <section className="qc-card">
+          <div className="qc-table-wrap">
+            <table className="qc-table">
+              <thead>
+                <tr>
+                  <th>Goal</th>
+                  <th>Final Score</th>
+                  <th>Status</th>
+                  <th>Owner Feedback</th>
+                </tr>
+              </thead>
+              <tbody>
+                {!closed.length ? (
+                  <tr><td colSpan={4}>No past completed QC goals yet.</td></tr>
+                ) : (
+                  closed.map((g) => (
+                    <tr key={g.id}>
+                      <td>
+                        <span className="qc-cell-strong">{g.name}</span>
+                        <span className="qc-cell-note">{g.reference}</span>
+                      </td>
+                      <td><strong>{g.current} / {g.target} ({g.progressPercent}%)</strong></td>
+                      <td>
+                        <Badge tone={g.status === 'COMPLETED' ? 'green' : 'red'}>
+                          {g.status.replaceAll('_', ' ')}
+                        </Badge>
+                      </td>
+                      <td>{g.feedback ?? '—'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
 
 export function QcGoalHistory() {
-  const [data, setData] = useState<StaffGoalsResponseDto | null>(null);
-  useEffect(() => {
-    void qcApi.myGoals().then(setData).catch(() => {});
-  }, []);
-  const closed = (data?.items ?? []).filter((g) => g.status === 'COMPLETED' || g.status === 'NOT_COMPLETED');
-  return (
-    <div className="qc-page">
-      <PageHeader title="Goal History & Performance" description="Closed QC performance goals and Owner feedback." crumbs={['Goals & Targets', 'History']} />
-      <section className="qc-card qc-card-pad">
-        {!closed.length ? <div className="qc-empty">No closed QC goals yet.</div> : closed.map((g) => (
-          <div key={g.id} style={{ padding: '10px 0', borderBottom: '1px solid #e2e8f0' }}>
-            <strong>{g.reference} · {g.name}</strong> — {g.status} ({g.current}/{g.target})
-          </div>
-        ))}
-      </section>
-    </div>
-  );
+  return <QcGoals />;
 }
