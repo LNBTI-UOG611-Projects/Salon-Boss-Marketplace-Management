@@ -1,12 +1,14 @@
 ﻿"use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "@/context/ThemeContext";
 import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase";
 import { exceptionsApi, warehouseApi } from "@/lib/warehouse-api";
+
+const SM_READ_NOTIFS_KEY = "bossone_sm_read_notifs_v1";
 
 interface SearchResult {
   title: string;
@@ -27,6 +29,7 @@ interface NotificationItem {
 }
 
 export function StockTopbar() {
+  const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
@@ -39,7 +42,16 @@ export function StockTopbar() {
   const [showShiftDropdown, setShowShiftDropdown] = useState(false);
   const [currentShift, setCurrentShift] = useState("Shift A (07:00 - 15:30)");
   const [showNotifications, setShowNotifications] = useState(false);
-  const [notificationsList, setNotificationsList] = useState<NotificationItem[]>([]);
+  const [notificationsList, setNotificationsList] = useState<Omit<NotificationItem, "unread">[]>([]);
+  const [readIds, setReadIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(SM_READ_NOTIFS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [userProfile, setUserProfile] = useState<{ name: string; email: string; initials: string }>({
     name: "Stock Manager",
@@ -54,7 +66,19 @@ export function StockTopbar() {
   const userRef = useRef<HTMLDivElement>(null);
   const shiftRef = useRef<HTMLDivElement>(null);
 
-  // Load real signed-in user profile and live unresolved stock exceptions
+  const persistReadIds = useCallback((updater: (prev: string[]) => string[]) => {
+    setReadIds((prev) => {
+      const next = Array.from(new Set(updater(prev)));
+      try {
+        window.localStorage.setItem(SM_READ_NOTIFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  // Load real signed-in user profile, live Owner-assigned goals, and unresolved stock exceptions
   useEffect(() => {
     void apiFetch<{ fullName?: string | null; email?: string | null }>("/me")
       .then((me) => {
@@ -68,23 +92,43 @@ export function StockTopbar() {
       })
       .catch(() => {});
 
-    void exceptionsApi
-      .list({ status: "UNRESOLVED", take: 6 })
-      .then((list) => {
-        setNotificationsList(
-          list.map((ex) => ({
-            id: ex.id,
-            time: new Date(ex.detectedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-            title: ex.title,
-            desc: ex.details ?? `${ex.type.replaceAll("_", " ")} · ${ex.status}`,
-            unread: true,
-            type: ex.severity === "CRITICAL" || ex.severity === "HIGH" ? "critical" : "warning",
-            href: "/workspace/stock/exceptions",
-          })),
-        );
-      })
-      .catch(() => {});
-  }, []);
+    void Promise.all([
+      warehouseApi.myGoals().catch(() => null),
+      exceptionsApi.list({ status: "UNRESOLVED", take: 6 }).catch(() => []),
+    ]).then(([goalsRes, exList]) => {
+      const goalItems: Omit<NotificationItem, "unread">[] = (goalsRes?.items ?? [])
+        .filter((g) => g.status === "ACTIVE" || g.status === "OVERDUE")
+        .map((g) => ({
+          id: `goal-${g.id}-${g.revisions.length}`,
+          time: `Due ${new Date(g.deadline).toLocaleDateString()}`,
+          title: `Goal Assigned by ${g.assignedBy}: ${g.name}`,
+          desc: `${g.reference} · Progress ${g.current}/${g.target} (${g.progressPercent}%)`,
+          type: g.status === "OVERDUE" ? "critical" : "success",
+          href: "/workspace/stock/goals",
+        }));
+
+      const exItems: Omit<NotificationItem, "unread">[] = exList.map((ex) => ({
+        id: `ex-${ex.id}`,
+        time: new Date(ex.detectedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        title: ex.title,
+        desc: ex.details ?? `${ex.type.replaceAll("_", " ")} · ${ex.status}`,
+        type: ex.severity === "CRITICAL" || ex.severity === "HIGH" ? "critical" : "warning",
+        href: "/workspace/stock/exceptions",
+      }));
+
+      setNotificationsList([...goalItems, ...exItems]);
+    });
+  }, [pathname]);
+
+  // Visiting /workspace/stock/goals automatically marks assigned-goal notifications as read
+  useEffect(() => {
+    if (pathname === "/workspace/stock/goals") {
+      const goalIds = notificationsList.filter((n) => n.id.startsWith("goal-")).map((n) => n.id);
+      if (goalIds.length > 0) {
+        persistReadIds((prev) => [...prev, ...goalIds]);
+      }
+    }
+  }, [pathname, notificationsList, persistReadIds]);
 
   // Live debounced SKU search against /staff/warehouse/inventory
   useEffect(() => {
@@ -134,10 +178,15 @@ export function StockTopbar() {
 
   const filteredSearch = searchResults;
 
-  const unreadCount = notificationsList.filter((n) => n.unread).length;
+  const computedNotifications: NotificationItem[] = notificationsList.map((n) => ({
+    ...n,
+    unread: !readIds.includes(n.id),
+  }));
+
+  const unreadCount = computedNotifications.filter((n) => n.unread).length;
 
   const markAllRead = () => {
-    setNotificationsList((prev) => prev.map((n) => ({ ...n, unread: false })));
+    persistReadIds((prev) => [...prev, ...computedNotifications.map((n) => n.id)]);
   };
 
   const handleSignOut = async () => {
@@ -444,10 +493,11 @@ export function StockTopbar() {
             </div>
 
             <div style={{ maxHeight: "320px", overflowY: "auto" }}>
-              {notificationsList.map((notif) => (
+              {computedNotifications.map((notif) => (
                 <div
                   key={notif.id}
                   onClick={() => {
+                    persistReadIds((prev) => [...prev, notif.id]);
                     router.push(notif.href);
                     setShowNotifications(false);
                   }}

@@ -1,8 +1,9 @@
 ﻿"use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { warehouseApi } from "@/lib/warehouse-api";
 
 const Icon = ({ d, size = 18 }: { d: string; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round">
@@ -62,6 +63,14 @@ export function StockSidebar() {
   const pathname = usePathname();
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
+  const [activeGoalsCount, setActiveGoalsCount] = useState(0);
+
+  useEffect(() => {
+    void warehouseApi
+      .myGoals()
+      .then((res) => setActiveGoalsCount(res.summary.active + res.summary.overdue))
+      .catch(() => {});
+  }, [pathname]);
 
   const expanded = hovered || pinned;
 
@@ -280,7 +289,23 @@ export function StockSidebar() {
                 <span style={{ display: "inline-flex", flexShrink: 0 }}>
                   <Icon d={item.iconPath} size={17} />
                 </span>
-                {expanded && <span>{item.label}</span>}
+                {expanded && <span style={{ flex: 1 }}>{item.label}</span>}
+                {expanded && activeGoalsCount > 0 && (
+                  <span
+                    style={{
+                      minWidth: 19,
+                      padding: "1px 6px",
+                      borderRadius: 99,
+                      background: "rgba(56, 189, 248, 0.2)",
+                      color: "#38bdf8",
+                      fontSize: 10,
+                      fontWeight: 800,
+                      textAlign: "center",
+                    }}
+                  >
+                    {activeGoalsCount}
+                  </span>
+                )}
               </Link>
             );
           })}

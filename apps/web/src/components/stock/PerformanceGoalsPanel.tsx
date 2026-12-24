@@ -92,7 +92,7 @@ export function PerformanceGoalsPanel() {
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 800, color: "var(--text-primary)" }}>{g.name}</div>
                     <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
-                      {g.reference} · Due {new Date(g.deadline).toLocaleDateString()}
+                      {g.reference} · Assigned by {g.assignedBy} · Due {new Date(g.deadline).toLocaleDateString()}
                     </div>
                   </div>
                   <span
