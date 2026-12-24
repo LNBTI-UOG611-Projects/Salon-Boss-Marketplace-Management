@@ -204,7 +204,8 @@ export class InventoryService {
     if (quarantined < 0) throw new ConflictException('There are not that many quarantined units');
     if (damaged + quarantined > physical) throw new ConflictException('Damaged and quarantined units cannot exceed physical stock');
     const free = physical - reserved - damaged - quarantined;
-    if (free < 0 && m.protectAvailable !== false) {
+    const freeDelta = dp - dd - dq;
+    if (free < 0 && freeDelta < 0 && m.protectAvailable !== false) {
       throw new ConflictException(`Not enough available stock: ${Math.max(0, row.physical_qty - reserved - row.damaged_qty - row.quarantined_qty)} units are free`);
     }
 
