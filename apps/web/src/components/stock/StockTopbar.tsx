@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "@/context/ThemeContext";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase";
 import { exceptionsApi, warehouseApi } from "@/lib/warehouse-api";
 
@@ -90,7 +90,11 @@ export function StockTopbar() {
           .join("") || "SM";
         setUserProfile({ name, email: me.email ?? "", initials });
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        }
+      });
 
     void Promise.all([
       warehouseApi.myGoals().catch(() => null),
@@ -583,6 +587,22 @@ export function StockTopbar() {
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{userProfile.email}</div>
               <div style={{ fontSize: 11.5, color: "var(--accent-teal)", marginTop: 3 }}>STOCK_MANAGER</div>
             </div>
+
+            <Link
+              href="/"
+              onClick={() => setShowUserMenu(false)}
+              style={{
+                display: "block",
+                padding: "10px 16px",
+                borderBottom: "1px solid var(--border-subtle)",
+                fontSize: 13,
+                fontWeight: 700,
+                color: "var(--accent-teal)",
+                textDecoration: "none",
+              }}
+            >
+              ← View Customer Storefront
+            </Link>
 
             <button
               type="button"
