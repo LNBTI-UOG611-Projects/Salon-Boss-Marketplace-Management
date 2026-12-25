@@ -191,27 +191,27 @@ export function StockTopbar() {
   const initialChar = (userProfile.firstName || userProfile.name || "S").charAt(0).toUpperCase();
 
   return (
-    <header className="owner-top">
-      <span className="owner-eyebrow hidden lg:inline-flex">
+    <header className="owner-top !min-h-[52px] !py-1.5 !px-4 !gap-2.5">
+      <span className="owner-eyebrow hidden xl:inline-flex !py-1 !px-2.5 !text-[10.5px]">
         <span className="live-dot" /> Colombo DC · WH01
       </span>
 
       {/* Live SKU / Barcode Search */}
-      <div ref={searchRef} className="relative min-w-[180px] flex-1 max-w-[300px]">
-        <div className="search-well flex h-10 items-center gap-2 rounded-xl px-3">
-          <Icon name="search" className="!text-[17px] text-on-surface-variant" />
+      <div ref={searchRef} className="relative min-w-[170px] flex-1 max-w-[270px]">
+        <div className="search-well flex h-[34px] items-center gap-2 rounded-lg px-2.5">
+          <Icon name="search" className="!text-[15px] text-on-surface-variant" />
           <input
             value={search}
             onFocus={() => setIsSearchFocused(true)}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search SKU, barcode, order #..."
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-on-surface outline-none placeholder:text-on-surface-variant"
+            className="min-w-0 flex-1 bg-transparent text-[12px] text-on-surface outline-none placeholder:text-on-surface-variant"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch("")}
-              className="rounded-md bg-surface-container-high px-1.5 py-0.5 text-[10px] font-bold text-on-surface-variant"
+              className="rounded bg-surface-container-high px-1.5 py-0.5 text-[9.5px] font-bold text-on-surface-variant"
             >
               ESC
             </button>
@@ -219,8 +219,8 @@ export function StockTopbar() {
         </div>
 
         {isSearchFocused && search.trim() && (
-          <div className="hdr-pop menu-pop absolute left-0 right-0 top-12 z-50 max-h-[360px] overflow-y-auto rounded-2xl p-2">
-            <div className="px-2.5 py-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-on-surface-variant">
+          <div className="hdr-pop menu-pop absolute left-0 right-0 top-10 z-50 max-h-[340px] overflow-y-auto rounded-2xl p-1.5">
+            <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-on-surface-variant">
               Matched Records ({searchResults.length})
             </div>
             {searchResults.length > 0 ? (
@@ -233,22 +233,22 @@ export function StockTopbar() {
                     setIsSearchFocused(false);
                     setSearch("");
                   }}
-                  className="menu-item flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left"
+                  className="menu-item flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-[12.5px] font-bold text-on-surface">{res.title}</div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                    <div className="truncate text-[12px] font-bold text-on-surface">{res.title}</div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px]">
                       <span className="monospace font-bold text-brand-blue">{res.skuOrCode}</span>
                       <span className="truncate text-on-surface-variant">• {res.category}</span>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full bg-brand-blue-soft px-2 py-0.5 text-[10.5px] font-bold text-brand-blue">
+                  <span className="shrink-0 rounded-full bg-brand-blue-soft px-2 py-0.5 text-[10px] font-bold text-brand-blue">
                     {res.badge}
                   </span>
                 </button>
               ))
             ) : (
-              <div className="px-3 py-4 text-center text-[12px] text-on-surface-variant">
+              <div className="px-3 py-3 text-center text-[11.5px] text-on-surface-variant">
                 No SKU or record matches &ldquo;{search}&rdquo;
               </div>
             )}
@@ -271,7 +271,7 @@ export function StockTopbar() {
               router.push("/workspace/stock/inventory");
             }
           }}
-          className="search-well h-10 cursor-pointer rounded-xl px-3 text-[12.5px] font-semibold text-on-surface outline-none"
+          className="search-well h-[34px] cursor-pointer rounded-lg px-2.5 text-[12px] font-semibold text-on-surface outline-none"
         >
           <option value="All Master Packs">All Master Packs</option>
           <option value="Retail Units (12u/pk)">Retail Units (12u/pk)</option>
@@ -280,21 +280,21 @@ export function StockTopbar() {
       </div>
 
       {/* Shift Selector */}
-      <div ref={shiftRef} className="relative hidden xl:block">
+      <div ref={shiftRef} className="relative hidden lg:block">
         <button
           type="button"
           onClick={() => setShowShiftDropdown((o) => !o)}
           aria-expanded={showShiftDropdown}
-          className="hdr-btn flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-[12.5px] font-semibold text-on-surface"
+          className="hdr-btn flex h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-semibold text-on-surface"
         >
-          <Icon name="schedule" className="!text-[17px] text-brand-blue" />
+          <Icon name="schedule" className="!text-[15px] text-brand-blue" />
           <span>{currentShift.startsWith("Shift A") ? "Shift A" : currentShift.startsWith("Shift B") ? "Shift B" : "Night Audit"}</span>
-          <Icon name="expand_more" className={`!text-[16px] text-on-surface-variant transition-transform ${showShiftDropdown ? "rotate-180" : ""}`} />
+          <Icon name="expand_more" className={`!text-[14px] text-on-surface-variant transition-transform ${showShiftDropdown ? "rotate-180" : ""}`} />
         </button>
 
         {showShiftDropdown && (
-          <div className="hdr-pop menu-pop absolute right-0 top-12 z-50 w-60 rounded-2xl p-2">
-            <div className="px-2.5 py-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-on-surface-variant">
+          <div className="hdr-pop menu-pop absolute right-0 top-10 z-50 w-56 rounded-2xl p-1.5">
+            <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-on-surface-variant">
               Operational Shift
             </div>
             {[
@@ -309,27 +309,27 @@ export function StockTopbar() {
                   setCurrentShift(s.label);
                   setShowShiftDropdown(false);
                 }}
-                className={`menu-item flex w-full flex-col rounded-xl px-3 py-2 text-left ${
+                className={`menu-item flex w-full flex-col rounded-xl px-2.5 py-1.5 text-left ${
                   currentShift === s.label ? "bg-brand-blue-soft text-brand-blue" : "text-on-surface"
                 }`}
               >
-                <span className="text-[12.5px] font-bold">{s.label}</span>
-                <span className="text-[11px] text-on-surface-variant">{s.lead}</span>
+                <span className="text-[12px] font-bold">{s.label}</span>
+                <span className="text-[10.5px] text-on-surface-variant">{s.lead}</span>
               </button>
             ))}
           </div>
         )}
       </div>
 
-      {/* Right Cluster — Identical to Storefront & Shared BOSSONE Header */}
-      <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-1.5">
-        <Link href="/" className="owner-top-link hidden sm:inline-flex">
-          <Icon name="storefront" className="!text-[17px]" />
+      {/* Right Cluster — Compact Storefront-Consistent Header */}
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <Link href="/" className="owner-top-link hidden sm:inline-flex !h-[34px] !px-2.5 !text-[12px]">
+          <Icon name="storefront" className="!text-[15px]" />
           <span>View Store</span>
         </Link>
 
-        <LanguageSelector />
-        <ThemeToggle variant="icon" />
+        <LanguageSelector className="[&_button]:!h-[34px] [&_button]:!px-2 [&_button]:!text-[12px]" />
+        <ThemeToggle variant="icon" className="!h-[34px] !w-[34px]" />
 
         {/* Live Notifications Bell */}
         <div ref={notifRef} className="relative">
@@ -338,12 +338,12 @@ export function StockTopbar() {
             onClick={() => setShowNotifications((o) => !o)}
             aria-label="Warehouse notifications"
             aria-expanded={showNotifications}
-            className="hdr-btn relative flex h-10 w-10 items-center justify-center rounded-xl text-on-surface"
+            className="hdr-btn relative flex h-[34px] w-[34px] items-center justify-center rounded-lg text-on-surface"
           >
             <Icon
               name={unreadCount > 0 ? "notifications_active" : "notifications"}
               filled={unreadCount > 0}
-              className={`!text-[19px] ${unreadCount > 0 ? "text-brand-blue" : ""}`}
+              className={`!text-[17px] ${unreadCount > 0 ? "text-brand-blue" : ""}`}
             />
             {unreadCount > 0 && (
               <span className="hdr-badge bg-error text-white">
@@ -353,16 +353,16 @@ export function StockTopbar() {
           </button>
 
           {showNotifications && (
-            <div className="hdr-pop menu-pop absolute right-0 top-[52px] z-50 w-[340px] overflow-hidden rounded-2xl p-2">
-              <div className="flex items-center justify-between px-3 py-2">
-                <span className="text-[13px] font-bold text-on-surface">
+            <div className="hdr-pop menu-pop absolute right-0 top-[44px] z-50 w-[330px] overflow-hidden rounded-2xl p-2">
+              <div className="flex items-center justify-between px-2.5 py-1.5">
+                <span className="text-[12.5px] font-bold text-on-surface">
                   Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
                 </span>
                 {unreadCount > 0 ? (
                   <button
                     type="button"
                     onClick={markAllRead}
-                    className="text-[11.5px] font-bold text-brand-blue hover:underline"
+                    className="text-[11px] font-bold text-brand-blue hover:underline"
                   >
                     Mark all read
                   </button>
@@ -371,9 +371,9 @@ export function StockTopbar() {
                 )}
               </div>
 
-              <div className="owner-scroll max-h-[320px] space-y-1 overflow-y-auto px-1">
+              <div className="owner-scroll max-h-[300px] space-y-1 overflow-y-auto px-1">
                 {computedNotifications.length === 0 ? (
-                  <div className="py-6 text-center text-[12px] text-on-surface-variant">
+                  <div className="py-5 text-center text-[11.5px] text-on-surface-variant">
                     No active warehouse alerts right now.
                   </div>
                 ) : (
@@ -386,14 +386,14 @@ export function StockTopbar() {
                         router.push(notif.href);
                         setShowNotifications(false);
                       }}
-                      className={`menu-item flex w-full flex-col rounded-xl px-3 py-2.5 text-left ${
+                      className={`menu-item flex w-full flex-col rounded-xl px-2.5 py-2 text-left ${
                         notif.unread ? "bg-brand-blue-soft/60" : "opacity-75"
                       }`}
                     >
                       <div className="flex w-full items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
                           <span
-                            className="h-2 w-2 shrink-0 rounded-full"
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
                             style={{
                               background: !notif.unread
                                 ? "#94a3b8"
@@ -404,11 +404,11 @@ export function StockTopbar() {
                                     : "#16a34a",
                             }}
                           />
-                          <span className="truncate text-[12px] font-bold text-on-surface">{notif.title}</span>
+                          <span className="truncate text-[11.5px] font-bold text-on-surface">{notif.title}</span>
                         </div>
                         <span className="shrink-0 text-[10px] text-on-surface-variant">{notif.time}</span>
                       </div>
-                      <p className="mt-1 pl-4 text-[11.5px] leading-snug text-on-surface-variant">
+                      <p className="mt-0.5 pl-3.5 text-[11px] leading-snug text-on-surface-variant">
                         {notif.desc}
                       </p>
                     </button>
@@ -416,11 +416,11 @@ export function StockTopbar() {
                 )}
               </div>
 
-              <div className="mt-1 border-t border-border/60 pt-1.5 text-center">
+              <div className="mt-1 border-t border-border/60 pt-1 text-center">
                 <Link
                   href="/workspace/stock/exceptions"
                   onClick={() => setShowNotifications(false)}
-                  className="inline-block py-1 text-[12px] font-bold text-brand-blue hover:underline"
+                  className="inline-block py-1 text-[11.5px] font-bold text-brand-blue hover:underline"
                 >
                   View All Stock Exceptions →
                 </Link>
@@ -429,51 +429,51 @@ export function StockTopbar() {
           )}
         </div>
 
-        <span className="hdr-sep mx-1 hidden h-6 w-px md:block" aria-hidden />
+        <span className="hdr-sep mx-1 hidden h-5 w-px md:block" aria-hidden />
 
-        {/* Storefront-Identical Account Button & Popover */}
+        {/* Storefront-Consistent Compact Account Button & Popover */}
         <div ref={userRef} className="relative">
           <button
             type="button"
             onClick={() => setShowUserMenu((o) => !o)}
             aria-label="Account menu"
             aria-expanded={showUserMenu}
-            className="hdr-btn flex h-11 items-center gap-2.5 rounded-xl py-1 pl-1 pr-1 text-on-surface md:pr-2.5"
+            className="hdr-btn flex h-[36px] items-center gap-2 rounded-xl py-0.5 pl-1 pr-2 text-on-surface"
           >
-            <span className="hdr-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[14px] font-bold">
+            <span className="hdr-avatar flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] text-[12px] font-bold">
               {initialChar}
             </span>
             <span className="hidden min-w-0 text-left leading-tight md:block">
-              <span className="block max-w-[130px] truncate text-[14px] font-semibold">
+              <span className="block max-w-[110px] truncate text-[12.5px] font-semibold">
                 {userProfile.firstName}
               </span>
             </span>
             <Icon
               name="expand_more"
-              className={`hidden !text-[18px] text-on-surface-variant transition-transform md:block ${
+              className={`hidden !text-[15px] text-on-surface-variant transition-transform md:block ${
                 showUserMenu ? "rotate-180" : ""
               }`}
             />
           </button>
 
           {showUserMenu && (
-            <div className="hdr-pop menu-pop absolute right-0 top-[52px] z-50 w-72 rounded-2xl p-2">
-              <div className="mb-1 flex items-center gap-3 rounded-xl bg-surface-container p-3">
-                <span className="hdr-avatar flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[15px] font-bold">
+            <div className="hdr-pop menu-pop absolute right-0 top-[44px] z-50 w-64 rounded-2xl p-2">
+              <div className="mb-1 flex items-center gap-2.5 rounded-xl bg-surface-container p-2.5">
+                <span className="hdr-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[13.5px] font-bold">
                   {initialChar}
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-label-lg text-on-surface">{userProfile.name}</span>
-                  <span className="block truncate text-body-sm text-on-surface-variant">{userProfile.email}</span>
+                  <span className="block truncate text-[13px] font-bold text-on-surface">{userProfile.name}</span>
+                  <span className="block truncate text-[11.5px] text-on-surface-variant">{userProfile.email}</span>
                 </span>
               </div>
 
               <Link
                 href="/"
                 onClick={() => setShowUserMenu(false)}
-                className="menu-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-body-md text-on-surface"
+                className="menu-item flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[12.5px] font-medium text-on-surface"
               >
-                <Icon name="storefront" className="!text-[19px] text-on-surface-variant" />
+                <Icon name="storefront" className="!text-[17px] text-on-surface-variant" />
                 Customer Storefront
               </Link>
 
@@ -482,9 +482,9 @@ export function StockTopbar() {
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="menu-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-body-md text-error"
+                className="menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-error"
               >
-                <Icon name="logout" className="!text-[19px]" />
+                <Icon name="logout" className="!text-[17px]" />
                 Sign out
               </button>
             </div>

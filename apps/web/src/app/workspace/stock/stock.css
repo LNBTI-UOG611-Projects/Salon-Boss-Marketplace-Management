@@ -53,8 +53,8 @@
   --shadow-card:      0 1px 2px rgb(15 33 66 / 0.04), 0 18px 36px -28px rgb(15 33 66 / 0.45);
   --shadow-panel:     0 1px 2px rgb(15 33 66 / 0.05), 0 22px 44px -28px rgb(15 33 66 / 0.55);
 
-  --sidebar-width:    84px;
-  --topbar-height:    64px;
+  --sidebar-width:    64px;
+  --topbar-height:    52px;
 }
 
 .dark, [data-theme="dark"] {
@@ -105,6 +105,12 @@
 }
 
 /* ── Utility Classes ──────────────────────────────────── */
+.owner-shell main h1 {
+  font-size: 21px !important;
+  line-height: 1.22 !important;
+  letter-spacing: -0.025em;
+}
+
 .monospace {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
@@ -115,17 +121,17 @@
   margin: 0;
 }
 
-/* ── Buttons (Unified BOSSONE Royal Blue / Clay Glass) ── */
+/* ── Buttons (Unified BOSSONE Royal Blue / Compact Operational Density) ── */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 15px;
-  min-height: 38px;
-  border-radius: 12px;
+  gap: 5px;
+  padding: 6px 12px;
+  min-height: 33px;
+  border-radius: 9px;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12px;
   cursor: pointer;
   border: 1px solid transparent;
   transition: transform 0.15s ease, filter 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
@@ -183,39 +189,39 @@
   background: var(--bg-input);
   border: 1px solid var(--border);
   color: var(--text-primary);
-  border-radius: 12px;
-  padding: 8px 12px;
-  min-height: 38px;
-  font-size: 13px;
+  border-radius: 9px;
+  padding: 6px 10px;
+  min-height: 34px;
+  font-size: 12px;
   font-family: inherit;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 .input-base:focus {
   outline: none;
   border-color: var(--accent-teal);
-  box-shadow: 0 0 0 3px rgb(23 86 169 / 0.15);
+  box-shadow: 0 0 0 2px rgb(23 86 169 / 0.15);
 }
 
-/* ── Glassmorphic Stat Tiles & Tables ─────────────────── */
+/* ── Glassmorphic Stat Tiles & Tables (Compact Operational Proportions) ── */
 .stat-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 20px;
-  padding: 16px 18px;
+  border-radius: 12px;
+  padding: 12px 14px;
   box-shadow: var(--shadow-card);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 .stat-card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   box-shadow: var(--shadow-panel);
 }
 .stat-card-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--text-muted);
 }
 
@@ -223,16 +229,16 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: 12px;
 }
 .bossone-table th {
   background: rgb(234 241 255 / 0.88);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding: 12px 15px;
+  letter-spacing: 0.05em;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   white-space: nowrap;
@@ -246,7 +252,7 @@
   background: rgb(20 36 62 / 0.95);
 }
 .bossone-table td {
-  padding: 12px 15px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-secondary);
   background: transparent;
@@ -331,7 +337,7 @@
   min-width: 0;
   overflow-x: auto !important;
   overscroll-behavior-x: contain;
-  border-radius: 20px !important;
+  border-radius: 12px !important;
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-card);
 }
