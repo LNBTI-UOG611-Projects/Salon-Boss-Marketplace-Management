@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiFetch } from '@/lib/api';
+import { ApiError, apiFetch } from '@/lib/api';
 import { createClient } from '@/lib/supabase';
 import { qcApi, type QcBoardDto, type StaffGoalsResponseDto } from '@/lib/warehouse-api';
 
@@ -114,7 +114,11 @@ export function QcShell({ children }: { children: React.ReactNode }) {
             .join('') || 'QC';
         setProfile({ name, email: me.email ?? '', initials });
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        }
+      });
 
     refreshBoard();
   }, [pathname, refreshBoard]);
@@ -516,6 +520,22 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                   <span>{profile.email}</span>
                   <span className="qc-account-role">QUALITY_CONTROLLER</span>
                 </div>
+                <Link
+                  href="/"
+                  onClick={() => setShowAccount(false)}
+                  style={{
+                    display: 'block',
+                    marginTop: 10,
+                    paddingBottom: 10,
+                    borderBottom: '1px solid var(--qc-border)',
+                    color: 'var(--qc-blue)',
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                    fontSize: 12.5,
+                  }}
+                >
+                  ← View Customer Storefront
+                </Link>
                 <button
                   type="button"
                   onClick={() => void handleSignOut()}
