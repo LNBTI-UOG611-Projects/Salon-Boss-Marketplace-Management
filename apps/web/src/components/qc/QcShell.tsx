@@ -1,13 +1,19 @@
 'use client';
+/* eslint-disable @next/next/no-img-element */
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '@/components/icons';
+import { LanguageSelector } from '@/components/language-selector';
+import { Logo } from '@/components/logo';
+import { ThemeToggle } from '@/components/theme';
 import { ApiError, apiFetch } from '@/lib/api';
 import { createClient } from '@/lib/supabase';
 import { qcApi, type QcBoardDto, type StaffGoalsResponseDto } from '@/lib/warehouse-api';
 
 const QC_READ_NOTIFS_KEY = 'bossone_qc_read_notifs_v1';
+const QC_PIN_KEY = 'bossone-qc-rail-pinned';
 
 interface NavItem {
   label: string;
@@ -28,22 +34,21 @@ interface QcNotificationItem {
 }
 
 const navigation: NavItem[] = [
-  { label: 'Dashboard', href: '/qc', icon: '▦' },
-  { label: 'Order Inspections', href: '/qc/inspections', icon: '□', countKey: 'pending' },
-  { label: 'Reinspections', href: '/qc/reinspections', icon: '↻', countKey: 'reinspections', tone: 'red' },
-  { label: 'Passed & Handover', href: '/qc/handover', icon: '✓', countKey: 'handover' },
-  { label: 'Return Inspections', href: '/qc/returns', icon: '↩', countKey: 'returns' },
-  { label: 'Quarantine Lots', href: '/qc/quarantine', icon: '⚑', countKey: 'quarantine', tone: 'red' },
-  { label: 'QC Reports', href: '/qc/reports', icon: '▥', group: 'COMPLIANCE & AUDITS' },
-  { label: 'Activity History', href: '/qc/activity', icon: '◷' },
-  { label: 'My Assigned Goals', href: '/qc/goals', icon: '◎', countKey: 'goals', group: 'GOALS & PERFORMANCE' },
+  { label: 'Dashboard', href: '/qc', icon: 'dashboard' },
+  { label: 'Order Inspections', href: '/qc/inspections', icon: 'fact_check', countKey: 'pending' },
+  { label: 'Reinspections', href: '/qc/reinspections', icon: 'replay', countKey: 'reinspections', tone: 'red' },
+  { label: 'Passed & Handover', href: '/qc/handover', icon: 'verified_user', countKey: 'handover' },
+  { label: 'Return Inspections', href: '/qc/returns', icon: 'archive', countKey: 'returns' },
+  { label: 'Quarantine Lots', href: '/qc/quarantine', icon: 'flag', countKey: 'quarantine', tone: 'red' },
+  { label: 'QC Reports', href: '/qc/reports', icon: 'insights', group: 'Compliance & Audits' },
+  { label: 'Activity History', href: '/qc/activity', icon: 'history' },
+  { label: 'My Assigned Goals', href: '/qc/goals', icon: 'military_tech', countKey: 'goals', group: 'Goals & Performance' },
 ];
 
 export function QcShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [search, setSearch] = useState('');
-  const [isHovered, setIsHovered] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
@@ -58,13 +63,36 @@ export function QcShell({ children }: { children: React.ReactNode }) {
   });
   const [board, setBoard] = useState<QcBoardDto | null>(null);
   const [goalsData, setGoalsData] = useState<StaffGoalsResponseDto | null>(null);
-  const [profile, setProfile] = useState({ name: 'Quality Controller', email: 'qc@bossone.test', initials: 'QC' });
+  const [profile, setProfile] = useState({
+    name: 'Quality Controller',
+    email: 'qc@bossone.test',
+    firstName: 'QC',
+  });
 
   const notifRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
 
-  const expanded = isPinned || isHovered;
   const stats = board?.stats ?? null;
+
+  useEffect(() => {
+    try {
+      setIsPinned(window.localStorage.getItem(QC_PIN_KEY) === '1');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const togglePin = () => {
+    setIsPinned((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(QC_PIN_KEY, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const persistReadIds = useCallback((updater: (prev: string[]) => string[]) => {
     setReadIds((prev) => {
@@ -106,13 +134,8 @@ export function QcShell({ children }: { children: React.ReactNode }) {
     void apiFetch<{ fullName?: string | null; email?: string | null }>('/me')
       .then((me) => {
         const name = me.fullName?.trim() || me.email || 'Quality Controller';
-        const initials =
-          name
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((w) => w[0]?.toUpperCase() ?? '')
-            .join('') || 'QC';
-        setProfile({ name, email: me.email ?? '', initials });
+        const firstName = name.split(/\s+/)[0] || 'QC';
+        setProfile({ name, email: me.email ?? '', firstName });
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) {
@@ -121,16 +144,14 @@ export function QcShell({ children }: { children: React.ReactNode }) {
       });
 
     refreshBoard();
-  }, [pathname, refreshBoard]);
+  }, [pathname, refreshBoard, router]);
 
-  // Refresh live sidebar counts & notifications immediately after Pass/Fail/Quarantine/Return actions
   useEffect(() => {
     const onUpdated = () => refreshBoard();
     window.addEventListener('qc-board-updated', onUpdated);
     return () => window.removeEventListener('qc-board-updated', onUpdated);
   }, [refreshBoard]);
 
-  // Automatically mark order-specific or goal notifications as read when the inspector opens them
   useEffect(() => {
     const match = /^\/qc\/inspections\/([0-9a-fA-F-]{36})/.exec(pathname);
     if (match) {
@@ -218,7 +239,7 @@ export function QcShell({ children }: { children: React.ReactNode }) {
 
   const sections = useMemo(() => {
     const result: { title: string; items: NavItem[] }[] = [];
-    let current = { title: 'SHIFT BAY OPERATIONS', items: [] as NavItem[] };
+    let current = { title: 'Shift Bay Operations', items: [] as NavItem[] };
     for (const item of navigation) {
       if (item.group) {
         result.push(current);
@@ -230,17 +251,33 @@ export function QcShell({ children }: { children: React.ReactNode }) {
     return result.filter((s) => s.items.length > 0);
   }, []);
 
-  const badgeCount = (key?: NavItem['countKey']): number | undefined => {
-    if (!key) return undefined;
-    if (key === 'goals') return goalsData ? goalsData.summary.active + goalsData.summary.overdue : undefined;
-    if (!stats) return undefined;
+  const badgeCount = (key?: NavItem['countKey']): number => {
+    if (!key) return 0;
+    if (key === 'goals') return goalsData ? goalsData.summary.active + goalsData.summary.overdue : 0;
+    if (!stats) return 0;
     if (key === 'pending') return stats.pendingCount;
     if (key === 'reinspections') return stats.reinspectionCount;
     if (key === 'handover') return stats.handoverReadyCount;
     if (key === 'returns') return stats.returnsAwaitingQc;
-    if (key === 'quarantine') return stats?.quarantineLotsCount;
-    if (key === 'goals') return goalsData ? goalsData.summary.active + goalsData.summary.overdue : undefined;
-    return undefined;
+    if (key === 'quarantine') return stats.quarantineLotsCount;
+    return 0;
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = search.trim();
+    if (!q) return;
+    if (/^(RMA|RET)/i.test(q)) {
+      router.push('/qc/returns');
+    } else if (/^BO-/i.test(q)) {
+      const found =
+        board?.pending.find((o) => o.orderNumber.toLowerCase().includes(q.toLowerCase())) ??
+        board?.reinspections.find((o) => o.orderNumber.toLowerCase().includes(q.toLowerCase()));
+      if (found) router.push(`/qc/inspections/${found.orderId}`);
+      else router.push('/qc/inspections');
+    } else {
+      router.push('/qc/quarantine');
+    }
   };
 
   const handleSignOut = async () => {
@@ -252,310 +289,291 @@ export function QcShell({ children }: { children: React.ReactNode }) {
     router.push('/login');
   };
 
+  const initialChar = (profile.firstName || profile.name || 'Q').charAt(0).toUpperCase();
+
   return (
-    <div className="qc-app">
-      {/* 64px hover-expanding icon rail matching Stock Manager sidebar */}
-      <div className="qc-sidebar-rail" style={{ width: isPinned ? 236 : 64 }}>
+    <div className="owner-shell qc-app reference-operations-type">
+      <div className="owner-backdrop" aria-hidden>
+        <span />
+        <span />
+        <span />
+        <i />
+      </div>
+
+      {/* Shared BOSSONE Glassmorphic Collapsible Rail */}
+      <div className={`owner-rail ${isPinned ? 'is-pinned' : ''}`}>
         <aside
-          className={`qc-sidebar${expanded ? ' is-expanded' : ''}`}
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
+          aria-label="Quality Control navigation"
+          data-pinned={isPinned ? 'true' : 'false'}
+          className="owner-side owner-side-rail flex flex-col"
         >
-          <div className="qc-brand">
-            <Link href="/qc" className="qc-brand-link" aria-label="BOSSONE Quality Control home">
-              <span className="qc-brand-mark">✳</span>
-              {expanded && (
-                <span>
-                  <strong>BOSSONE.LK</strong>
-                  <small>QUALITY CONTROL</small>
-                </span>
-              )}
+          <div className="owner-side-head">
+            <Link href="/qc" className="owner-brand" aria-label="BOSSONE Quality Control home">
+              <span className="owner-brand-mark" aria-hidden>
+                <img src="/brand/logo-mark.png" alt="" className="h-full w-full rounded-[11px] object-contain dark:hidden" />
+                <img src="/brand/logo-mark-dark.png" alt="" className="hidden h-full w-full rounded-[11px] object-contain dark:block" />
+              </span>
+              <span className="owner-brand-full">
+                <Logo className="h-10 w-auto" />
+                <span className="owner-chip">QC</span>
+              </span>
             </Link>
-            {expanded && (
-              <button
-                type="button"
-                className="qc-pin-btn"
-                onClick={() => setIsPinned((p) => !p)}
-                title={isPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
-              >
-                {isPinned ? '⇤' : '⇥'}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={togglePin}
+              aria-pressed={isPinned}
+              aria-label={isPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+              title={isPinned ? 'Collapse to icon rail' : 'Pin sidebar open'}
+              className="owner-pin hdr-btn"
+            >
+              <Icon name="push_pin" filled={isPinned} className={`!text-[17px] transition-transform ${isPinned ? 'rotate-45' : ''}`} />
+            </button>
           </div>
 
-          <div className="qc-side-nav">
+          <nav className="owner-scroll flex-1 overflow-y-auto px-3 pb-3">
             {sections.map((section) => (
-              <div className="qc-nav-section" key={section.title}>
-                {expanded && <div className="qc-nav-heading">{section.title}</div>}
-                {section.items.map((item) => {
-                  const active =
-                    item.href === '/qc'
-                      ? pathname === '/qc'
-                      : item.href === '/qc/goals' && pathname.startsWith('/qc/goals/history')
-                        ? false
-                        : pathname === item.href || pathname.startsWith(`${item.href}/`);
-                  const count = badgeCount(item.countKey);
-                  return (
-                    <Link
-                      className={`qc-nav-item${active ? ' is-active' : ''}`}
-                      href={item.href}
-                      key={item.href}
-                      title={!expanded ? item.label : undefined}
-                    >
-                      <span className="qc-nav-glyph" aria-hidden="true">
-                        {item.icon}
-                      </span>
-                      {expanded && <span className="qc-nav-label">{item.label}</span>}
-                      {expanded && count !== undefined && count > 0 && (
-                        <span className={`qc-nav-count${item.tone === 'red' ? ' is-red' : ''}`}>{count}</span>
-                      )}
-                    </Link>
-                  );
-                })}
+              <div className="mb-3" key={section.title}>
+                <p className="owner-nav-group mb-1.5">
+                  <span>{section.title}</span>
+                </p>
+                <ul className="space-y-1">
+                  {section.items.map((item) => {
+                    const active =
+                      item.href === '/qc'
+                        ? pathname === '/qc'
+                        : item.href === '/qc/goals' && pathname.startsWith('/qc/goals/history')
+                          ? false
+                          : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                    const count = badgeCount(item.countKey);
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          title={item.label}
+                          aria-current={active ? 'page' : undefined}
+                          className={`owner-nav-item ${active ? 'is-on' : ''}`}
+                        >
+                          <span className="owner-nav-ic">
+                            <Icon name={item.icon} filled={active} className="!text-[19px]" />
+                            {count > 0 && <span className="owner-nav-dot" aria-hidden />}
+                          </span>
+                          <span className="owner-nav-label truncate">{item.label}</span>
+                          {count > 0 && (
+                            <span
+                              className={`owner-count owner-nav-label ${
+                                item.tone === 'red' ? '!bg-error !text-white !bg-none' : ''
+                              }`}
+                            >
+                              {count}
+                            </span>
+                          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             ))}
-          </div>
+          </nav>
 
-          {expanded && (
-            <div className="qc-sidebar-hub">
-              <div className="qc-sidebar-hub-label">
-                <i /> ACTIVE HUB
+          <div className="border-t border-border/50 p-3">
+            <div className="owner-user-card flex items-center gap-2.5 rounded-2xl p-2.5">
+              <span className="owner-avatar !h-9 !w-9 !text-[12px]">
+                <Icon name="verified_user" className="!text-[17px]" />
+              </span>
+              <div className="owner-nav-label min-w-0 flex-1">
+                <p className="truncate text-[12.5px] font-bold text-on-surface">Colombo DC · QC Bay</p>
+                <p className="flex items-center gap-1.5 truncate text-[11px] font-medium text-on-surface-variant">
+                  <span className="qc-live-dot" /> Inspection Online
+                </p>
               </div>
-              <strong>Colombo Central DC · QC Bay</strong>
-              <small>
-                <i /> Station Telemetry Online
-              </small>
             </div>
-          )}
+          </div>
         </aside>
       </div>
 
+      {/* Main Column */}
       <div className="qc-main-column">
-        <header className="qc-topbar">
-          <div className="qc-topbar-context">
-            <span className="qc-dot" /> Colombo Central DC / QC Station
+        <header className="owner-top">
+          <span className="owner-eyebrow hidden lg:inline-flex">
+            <span className="qc-live-dot" /> Colombo DC · QC Station
+          </span>
+
+          <div className="hidden md:flex items-center gap-1.5 rounded-xl bg-surface-container px-2.5 py-1.5 text-[12px]">
+            <strong className="font-extrabold text-brand-blue">
+              {stats ? stats.pendingCount + stats.reinspectionCount : '—'}
+            </strong>
+            <span className="text-on-surface-variant">Queue</span>
           </div>
-          <div className="qc-order-count">
-            <strong>{stats ? stats.pendingCount + stats.reinspectionCount : '—'}</strong>
-            <small>Queue</small>
-          </div>
-          <label className="qc-global-search">
-            <span>⌕</span>
+
+          <form onSubmit={handleSearchSubmit} className="search-well flex h-10 min-w-[170px] flex-1 max-w-[300px] items-center gap-2 rounded-xl px-3">
+            <Icon name="search" className="!text-[17px] text-on-surface-variant" />
             <input
               aria-label="Search orders or returns"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search order #, return #..."
+              placeholder="Search order BO-#, return RMA-#, SKU..."
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-on-surface outline-none placeholder:text-on-surface-variant"
             />
-          </label>
-          <div style={{ flex: 1 }} />
+          </form>
 
-          {/* Notification Bell Icon (matching Stock Manager Topbar) */}
-          <div ref={notifRef} style={{ position: 'relative' }}>
-            <button
-              type="button"
-              onClick={() => setShowNotifications((v) => !v)}
-              aria-label="QC Notifications"
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 8,
-                border: '1px solid var(--qc-border)',
-                background: '#fff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                position: 'relative',
-                color: '#1e293b',
-              }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-              </svg>
-              {unreadCount > 0 && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: -4,
-                    right: -4,
-                    minWidth: 18,
-                    height: 18,
-                    padding: '0 4px',
-                    borderRadius: 99,
-                    background: '#dc2626',
-                    color: '#fff',
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {unreadCount}
-                </span>
-              )}
-            </button>
+          {/* Right Cluster — Identical to Storefront & Shared BOSSONE Header */}
+          <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-1.5">
+            <Link href="/" className="owner-top-link hidden sm:inline-flex">
+              <Icon name="storefront" className="!text-[17px]" />
+              <span>View Store</span>
+            </Link>
 
-            {showNotifications && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  right: 0,
-                  width: 340,
-                  background: '#fff',
-                  border: '1px solid var(--qc-border)',
-                  borderRadius: 10,
-                  boxShadow: '0 12px 32px rgba(12,29,58,0.16)',
-                  zIndex: 100,
-                  overflow: 'hidden',
-                }}
+            <LanguageSelector />
+            <ThemeToggle variant="icon" />
+
+            <div ref={notifRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowNotifications((v) => !v)}
+                aria-label="QC Notifications"
+                aria-expanded={showNotifications}
+                className="hdr-btn relative flex h-10 w-10 items-center justify-center rounded-xl text-on-surface"
               >
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    borderBottom: '1px solid var(--qc-border)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <strong style={{ fontSize: 12.5 }}>
-                    Notifications {unreadCount > 0 ? `(${unreadCount} unread)` : ''}
-                  </strong>
-                  {unreadCount > 0 ? (
-                    <button
-                      type="button"
-                      onClick={markAllRead}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--qc-blue)',
-                        fontSize: 11,
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Mark all read
-                    </button>
-                  ) : (
-                    <span style={{ fontSize: 11, color: 'var(--qc-muted)' }}>All read</span>
-                  )}
-                </div>
+                <Icon
+                  name={unreadCount > 0 ? 'notifications_active' : 'notifications'}
+                  filled={unreadCount > 0}
+                  className={`!text-[19px] ${unreadCount > 0 ? 'text-brand-blue' : ''}`}
+                />
+                {unreadCount > 0 && (
+                  <span className="hdr-badge bg-error text-white">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
 
-                <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-                  {notifications.length === 0 ? (
-                    <div style={{ padding: 18, textAlign: 'center', color: 'var(--qc-muted)', fontSize: 12 }}>
-                      No active QC alerts right now.
-                    </div>
-                  ) : (
-                    notifications.map((n) => (
-                      <div
-                        key={n.id}
-                        onClick={() => {
-                          persistReadIds((prev) => [...prev, n.id]);
-                          setShowNotifications(false);
-                          router.push(n.href);
-                        }}
-                        style={{
-                          padding: '9px 13px',
-                          borderBottom: '1px solid #eef2f8',
-                          cursor: 'pointer',
-                          background: n.unread ? '#f4f7ff' : '#fff',
-                          opacity: n.unread ? 1 : 0.72,
-                        }}
+              {showNotifications && (
+                <div className="hdr-pop menu-pop absolute right-0 top-[52px] z-50 w-[340px] overflow-hidden rounded-2xl p-2">
+                  <div className="flex items-center justify-between px-3 py-2">
+                    <span className="text-[13px] font-bold text-on-surface">
+                      Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}
+                    </span>
+                    {unreadCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="text-[11.5px] font-bold text-brand-blue hover:underline"
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                          <span
-                            style={{
-                              width: 7,
-                              height: 7,
-                              borderRadius: '50%',
-                              background: !n.unread
-                                ? '#cbd5e1'
-                                : n.tone === 'critical'
-                                  ? '#dc2626'
-                                  : n.tone === 'warning'
-                                    ? '#d97706'
-                                    : '#2563eb',
-                              flexShrink: 0,
-                            }}
-                          />
-                          <strong style={{ fontSize: 12, fontWeight: n.unread ? 700 : 600, color: '#0f172a', flex: 1 }}>
-                            {n.title}
-                          </strong>
-                          {!n.unread && (
-                            <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 600 }}>Read</span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: 11.5, color: '#475569', paddingLeft: 13, lineHeight: 1.4 }}>{n.desc}</div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+                        Mark all read
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-on-surface-variant">All read</span>
+                    )}
+                  </div>
 
-          <div ref={accountRef} style={{ position: 'relative' }}>
-            <button
-              type="button"
-              className="qc-account-button"
-              onClick={() => setShowAccount((value) => !value)}
-              aria-label="Account menu"
-            >
-              <span className="qc-avatar qc-avatar-small">{profile.initials}</span>
-              <span className="qc-account-meta">
-                <strong>{profile.name}</strong>
-                <small>Quality Controller</small>
-              </span>
-              <span className="qc-account-chevron">⌄</span>
-            </button>
-            {showAccount && (
-              <div className="qc-popover qc-account-popover" style={{ right: 0 }}>
-                <div className="qc-account-summary">
-                  <strong>{profile.name}</strong>
-                  <span>{profile.email}</span>
-                  <span className="qc-account-role">QUALITY_CONTROLLER</span>
+                  <div className="owner-scroll max-h-[320px] space-y-1 overflow-y-auto px-1">
+                    {notifications.length === 0 ? (
+                      <div className="py-6 text-center text-[12px] text-on-surface-variant">
+                        No active QC alerts right now.
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          type="button"
+                          key={n.id}
+                          onClick={() => {
+                            persistReadIds((prev) => [...prev, n.id]);
+                            setShowNotifications(false);
+                            router.push(n.href);
+                          }}
+                          className={`menu-item flex w-full flex-col rounded-xl px-3 py-2.5 text-left ${
+                            n.unread ? 'bg-brand-blue-soft/60' : 'opacity-75'
+                          }`}
+                        >
+                          <div className="flex w-full items-center gap-2">
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{
+                                background: !n.unread
+                                  ? '#94a3b8'
+                                  : n.tone === 'critical'
+                                    ? '#dc2626'
+                                    : n.tone === 'warning'
+                                      ? '#d97706'
+                                      : '#1756a9',
+                              }}
+                            />
+                            <span className="flex-1 truncate text-[12px] font-bold text-on-surface">{n.title}</span>
+                            {!n.unread && <span className="text-[10px] font-semibold text-on-surface-variant">Read</span>}
+                          </div>
+                          <p className="mt-1 pl-4 text-[11.5px] leading-snug text-on-surface-variant">{n.desc}</p>
+                        </button>
+                      ))
+                    )}
+                  </div>
                 </div>
-                <Link
-                  href="/"
-                  onClick={() => setShowAccount(false)}
-                  style={{
-                    display: 'block',
-                    marginTop: 10,
-                    paddingBottom: 10,
-                    borderBottom: '1px solid var(--qc-border)',
-                    color: 'var(--qc-blue)',
-                    fontWeight: 700,
-                    textDecoration: 'none',
-                    fontSize: 12.5,
-                  }}
-                >
-                  ← View Customer Storefront
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  style={{
-                    marginTop: 10,
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#dc2626',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    padding: 0,
-                    fontSize: 13,
-                  }}
-                >
-                  Sign Out
-                </button>
-              </div>
-            )}
+              )}
+            </div>
+
+            <span className="hdr-sep mx-1 hidden h-6 w-px md:block" aria-hidden />
+
+            {/* Storefront-Identical Account Trigger & Popover */}
+            <div ref={accountRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowAccount((value) => !value)}
+                aria-label="Account menu"
+                aria-expanded={showAccount}
+                className="hdr-btn flex h-11 items-center gap-2.5 rounded-xl py-1 pl-1 pr-1 text-on-surface md:pr-2.5"
+              >
+                <span className="hdr-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[14px] font-bold">
+                  {initialChar}
+                </span>
+                <span className="hidden min-w-0 text-left leading-tight md:block">
+                  <span className="block max-w-[130px] truncate text-[14px] font-semibold">
+                    {profile.firstName}
+                  </span>
+                </span>
+                <Icon
+                  name="expand_more"
+                  className={`hidden !text-[18px] text-on-surface-variant transition-transform md:block ${
+                    showAccount ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showAccount && (
+                <div className="hdr-pop menu-pop absolute right-0 top-[52px] z-50 w-72 rounded-2xl p-2">
+                  <div className="mb-1 flex items-center gap-3 rounded-xl bg-surface-container p-3">
+                    <span className="hdr-avatar flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[15px] font-bold">
+                      {initialChar}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-label-lg text-on-surface">{profile.name}</span>
+                      <span className="block truncate text-body-sm text-on-surface-variant">{profile.email}</span>
+                    </span>
+                  </div>
+
+                  <Link
+                    href="/"
+                    onClick={() => setShowAccount(false)}
+                    className="menu-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-body-md text-on-surface"
+                  >
+                    <Icon name="storefront" className="!text-[19px] text-on-surface-variant" />
+                    Customer Storefront
+                  </Link>
+
+                  <div className="my-1 h-px bg-border/70" />
+
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className="menu-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-body-md text-error"
+                  >
+                    <Icon name="logout" className="!text-[19px]" />
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
+
         <main className="qc-main-content">{children}</main>
       </div>
     </div>

@@ -576,10 +576,10 @@ export function QcOrderInspection({ orderId }: { orderId: string }) {
               <div>
                 <label className="qc-eyebrow">QC PASS STICKER REF</label>
                 <input
-                  className="qc-input"
+                  className="qc-input qc-input-readonly"
                   readOnly
                   title="Automatically assigned holographic sticker reference upon QC Pass"
-                  style={{ width: '100%', marginTop: 4, background: '#eef2f9', color: '#334155', fontWeight: 700, cursor: 'default' }}
+                  style={{ width: '100%', marginTop: 4 }}
                   value={cannotPassOrder ? '—' : stickerRef}
                 />
               </div>
@@ -1034,17 +1034,17 @@ export function QcQuarantineQueue() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 12, textAlign: 'center' }}>
-                <div style={{ padding: 8, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                <div className="qc-subcard">
                   <small className="qc-eyebrow">Physical</small>
                   <div style={{ fontSize: 18, fontWeight: 800 }}>{selectedLot.physicalQty}</div>
                 </div>
-                <div style={{ padding: 8, background: '#fffbeb', borderRadius: 8, border: '1px solid #fde68a' }}>
+                <div className="qc-subcard amber">
                   <small className="qc-eyebrow">In Quarantine</small>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: '#b45309' }}>{selectedLot.quarantinedQty}</div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--qc-amber)' }}>{selectedLot.quarantinedQty}</div>
                 </div>
-                <div style={{ padding: 8, background: '#ecfdf5', borderRadius: 8, border: '1px solid #a7f3d0' }}>
+                <div className="qc-subcard green">
                   <small className="qc-eyebrow">Sellable Now</small>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: '#047857' }}>{selectedLot.availableQty}</div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--qc-green)' }}>{selectedLot.availableQty}</div>
                 </div>
               </div>
 
