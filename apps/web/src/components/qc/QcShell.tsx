@@ -50,6 +50,8 @@ export function QcShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [search, setSearch] = useState('');
   const [isPinned, setIsPinned] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [suppressHover, setSuppressHover] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [readIds, setReadIds] = useState<string[]>(() => {
@@ -72,6 +74,7 @@ export function QcShell({ children }: { children: React.ReactNode }) {
   const notifRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
 
+  const expanded = isPinned || (isHovered && !suppressHover);
   const stats = board?.stats ?? null;
 
   useEffect(() => {
@@ -82,13 +85,20 @@ export function QcShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const togglePin = () => {
+  const togglePin = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
     setIsPinned((prev) => {
       const next = !prev;
       try {
         window.localStorage.setItem(QC_PIN_KEY, next ? '1' : '0');
       } catch {
         // ignore
+      }
+      if (!next) {
+        setIsHovered(false);
+        setSuppressHover(true);
+      } else {
+        setSuppressHover(false);
       }
       return next;
     });
@@ -300,43 +310,90 @@ export function QcShell({ children }: { children: React.ReactNode }) {
         <i />
       </div>
 
-      {/* Shared BOSSONE Glassmorphic Collapsible Rail */}
-      <div className={`owner-rail ${isPinned ? 'is-pinned' : ''}`}>
+      {/* Compact 64px -> 236px Glassmorphic Rail with Instant Unpin Collapse */}
+      <div
+        style={{
+          width: isPinned ? 236 : 64,
+          minWidth: isPinned ? 236 : 64,
+          height: '100vh',
+          position: 'relative',
+          flexShrink: 0,
+          zIndex: 45,
+          transition: 'width 0.2s ease, min-width 0.2s ease',
+        }}
+      >
         <aside
           aria-label="Quality Control navigation"
-          data-pinned={isPinned ? 'true' : 'false'}
-          className="owner-side owner-side-rail flex flex-col"
+          onMouseEnter={() => {
+            if (!suppressHover) setIsHovered(true);
+          }}
+          onMouseMove={() => {
+            if (!suppressHover && !isHovered) setIsHovered(true);
+          }}
+          onMouseLeave={() => {
+            setIsHovered(false);
+            setSuppressHover(false);
+          }}
+          className="owner-side flex flex-col"
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            height: '100vh',
+            width: expanded ? 236 : 64,
+            overflow: 'hidden',
+            transition: 'width 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease',
+            boxShadow: expanded && !isPinned ? '20px 0 44px -22px rgba(15, 33, 66, 0.42)' : undefined,
+          }}
         >
-          <div className="owner-side-head">
-            <Link href="/qc" className="owner-brand" aria-label="BOSSONE Quality Control home">
-              <span className="owner-brand-mark" aria-hidden>
-                <img src="/brand/logo-mark.png" alt="" className="h-full w-full rounded-[11px] object-contain dark:hidden" />
-                <img src="/brand/logo-mark-dark.png" alt="" className="hidden h-full w-full rounded-[11px] object-contain dark:block" />
-              </span>
-              <span className="owner-brand-full">
-                <Logo className="h-10 w-auto" />
-                <span className="owner-chip">QC</span>
-              </span>
+          <div
+            className="flex items-center border-b border-border/50"
+            style={{
+              minHeight: 52,
+              padding: expanded ? '8px 12px' : '8px 0',
+              justifyContent: expanded ? 'space-between' : 'center',
+            }}
+          >
+            <Link href="/qc" className="flex min-w-0 items-center gap-2" aria-label="BOSSONE Quality Control home">
+              {!expanded ? (
+                <span className="owner-brand-mark !block !h-9 !w-9 !rounded-[10px] !p-1" aria-hidden>
+                  <img src="/brand/logo-mark.png" alt="" className="h-full w-full rounded-[8px] object-contain dark:hidden" />
+                  <img src="/brand/logo-mark-dark.png" alt="" className="hidden h-full w-full rounded-[8px] object-contain dark:block" />
+                </span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <Logo className="h-7 w-auto" />
+                  <span className="owner-chip !px-2 !py-0.5 !text-[9.5px]">QC</span>
+                </span>
+              )}
             </Link>
-            <button
-              type="button"
-              onClick={togglePin}
-              aria-pressed={isPinned}
-              aria-label={isPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
-              title={isPinned ? 'Collapse to icon rail' : 'Pin sidebar open'}
-              className="owner-pin hdr-btn"
-            >
-              <Icon name="push_pin" filled={isPinned} className={`!text-[17px] transition-transform ${isPinned ? 'rotate-45' : ''}`} />
-            </button>
+            {expanded && (
+              <button
+                type="button"
+                onClick={togglePin}
+                aria-pressed={isPinned}
+                aria-label={isPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+                title={isPinned ? 'Collapse to icon rail' : 'Pin sidebar open'}
+                className={`hdr-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                  isPinned ? 'bg-brand-blue-soft text-brand-blue' : 'text-on-surface-variant'
+                }`}
+              >
+                <Icon name="push_pin" filled={isPinned} className={`!text-[15px] transition-transform ${isPinned ? 'rotate-45' : ''}`} />
+              </button>
+            )}
           </div>
 
-          <nav className="owner-scroll flex-1 overflow-y-auto px-3 pb-3">
+          <nav className="owner-scroll flex-1 overflow-y-auto px-2 py-2">
             {sections.map((section) => (
-              <div className="mb-3" key={section.title}>
-                <p className="owner-nav-group mb-1.5">
-                  <span>{section.title}</span>
-                </p>
-                <ul className="space-y-1">
+              <div className="mb-2" key={section.title}>
+                {expanded ? (
+                  <p className="px-2.5 pb-1 pt-1.5 text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-on-surface-variant/80">
+                    {section.title}
+                  </p>
+                ) : (
+                  <div className="mx-3 my-1.5 h-px bg-border/60" />
+                )}
+                <ul className="space-y-0.5">
                   {section.items.map((item) => {
                     const active =
                       item.href === '/qc'
@@ -349,18 +406,20 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                       <li key={item.href}>
                         <Link
                           href={item.href}
-                          title={item.label}
+                          title={!expanded ? item.label : undefined}
                           aria-current={active ? 'page' : undefined}
-                          className={`owner-nav-item ${active ? 'is-on' : ''}`}
+                          className={`owner-nav-item !min-h-[35px] !rounded-[10px] !text-[12.5px] ${
+                            expanded ? '!gap-2.5 !px-2.5' : '!justify-center !px-0'
+                          } ${active ? 'is-on' : ''}`}
                         >
-                          <span className="owner-nav-ic">
-                            <Icon name={item.icon} filled={active} className="!text-[19px]" />
-                            {count > 0 && <span className="owner-nav-dot" aria-hidden />}
+                          <span className="owner-nav-ic !ml-0 !h-7 !w-7 !rounded-[8px]">
+                            <Icon name={item.icon} filled={active} className="!text-[16px]" />
+                            {!expanded && count > 0 && <span className="owner-nav-dot !opacity-100" aria-hidden />}
                           </span>
-                          <span className="owner-nav-label truncate">{item.label}</span>
-                          {count > 0 && (
+                          {expanded && <span className="flex-1 truncate">{item.label}</span>}
+                          {expanded && count > 0 && (
                             <span
-                              className={`owner-count owner-nav-label ${
+                              className={`owner-count !h-[18px] !min-w-[18px] !px-1.5 !text-[10px] ${
                                 item.tone === 'red' ? '!bg-error !text-white !bg-none' : ''
                               }`}
                             >
@@ -376,56 +435,58 @@ export function QcShell({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
 
-          <div className="border-t border-border/50 p-3">
-            <div className="owner-user-card flex items-center gap-2.5 rounded-2xl p-2.5">
-              <span className="owner-avatar !h-9 !w-9 !text-[12px]">
-                <Icon name="verified_user" className="!text-[17px]" />
-              </span>
-              <div className="owner-nav-label min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-bold text-on-surface">Colombo DC · QC Bay</p>
-                <p className="flex items-center gap-1.5 truncate text-[11px] font-medium text-on-surface-variant">
-                  <span className="qc-live-dot" /> Inspection Online
-                </p>
+          {expanded && (
+            <div className="border-t border-border/50 p-2.5">
+              <div className="owner-user-card flex items-center gap-2 rounded-xl p-2">
+                <span className="owner-avatar !h-7 !w-7 !rounded-lg !text-[11px]">
+                  <Icon name="verified_user" className="!text-[14px]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11.5px] font-bold text-on-surface">Colombo DC · QC Bay</p>
+                  <p className="flex items-center gap-1.5 truncate text-[10px] font-medium text-on-surface-variant">
+                    <span className="qc-live-dot" /> Inspection Online
+                  </p>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </aside>
       </div>
 
       {/* Main Column */}
       <div className="qc-main-column">
-        <header className="owner-top">
-          <span className="owner-eyebrow hidden lg:inline-flex">
+        <header className="owner-top !min-h-[52px] !py-1.5 !px-4 !gap-2.5">
+          <span className="owner-eyebrow hidden lg:inline-flex !py-1 !px-2.5 !text-[10.5px]">
             <span className="qc-live-dot" /> Colombo DC · QC Station
           </span>
 
-          <div className="hidden md:flex items-center gap-1.5 rounded-xl bg-surface-container px-2.5 py-1.5 text-[12px]">
+          <div className="hidden md:flex items-center gap-1.5 rounded-lg bg-surface-container px-2.5 py-1 text-[11.5px]">
             <strong className="font-extrabold text-brand-blue">
               {stats ? stats.pendingCount + stats.reinspectionCount : '—'}
             </strong>
             <span className="text-on-surface-variant">Queue</span>
           </div>
 
-          <form onSubmit={handleSearchSubmit} className="search-well flex h-10 min-w-[170px] flex-1 max-w-[300px] items-center gap-2 rounded-xl px-3">
-            <Icon name="search" className="!text-[17px] text-on-surface-variant" />
+          <form onSubmit={handleSearchSubmit} className="search-well flex h-[34px] min-w-[160px] flex-1 max-w-[270px] items-center gap-2 rounded-lg px-2.5">
+            <Icon name="search" className="!text-[15px] text-on-surface-variant" />
             <input
               aria-label="Search orders or returns"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search order BO-#, return RMA-#, SKU..."
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-on-surface outline-none placeholder:text-on-surface-variant"
+              placeholder="Search order BO-#, return RMA-#..."
+              className="min-w-0 flex-1 bg-transparent text-[12px] text-on-surface outline-none placeholder:text-on-surface-variant"
             />
           </form>
 
-          {/* Right Cluster — Identical to Storefront & Shared BOSSONE Header */}
-          <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-1.5">
-            <Link href="/" className="owner-top-link hidden sm:inline-flex">
-              <Icon name="storefront" className="!text-[17px]" />
+          {/* Right Cluster — Compact Storefront-Consistent Header */}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <Link href="/" className="owner-top-link hidden sm:inline-flex !h-[34px] !px-2.5 !text-[12px]">
+              <Icon name="storefront" className="!text-[15px]" />
               <span>View Store</span>
             </Link>
 
-            <LanguageSelector />
-            <ThemeToggle variant="icon" />
+            <LanguageSelector className="[&_button]:!h-[34px] [&_button]:!px-2 [&_button]:!text-[12px]" />
+            <ThemeToggle variant="icon" className="!h-[34px] !w-[34px]" />
 
             <div ref={notifRef} className="relative">
               <button
@@ -433,12 +494,12 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setShowNotifications((v) => !v)}
                 aria-label="QC Notifications"
                 aria-expanded={showNotifications}
-                className="hdr-btn relative flex h-10 w-10 items-center justify-center rounded-xl text-on-surface"
+                className="hdr-btn relative flex h-[34px] w-[34px] items-center justify-center rounded-lg text-on-surface"
               >
                 <Icon
                   name={unreadCount > 0 ? 'notifications_active' : 'notifications'}
                   filled={unreadCount > 0}
-                  className={`!text-[19px] ${unreadCount > 0 ? 'text-brand-blue' : ''}`}
+                  className={`!text-[17px] ${unreadCount > 0 ? 'text-brand-blue' : ''}`}
                 />
                 {unreadCount > 0 && (
                   <span className="hdr-badge bg-error text-white">
@@ -448,16 +509,16 @@ export function QcShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {showNotifications && (
-                <div className="hdr-pop menu-pop absolute right-0 top-[52px] z-50 w-[340px] overflow-hidden rounded-2xl p-2">
-                  <div className="flex items-center justify-between px-3 py-2">
-                    <span className="text-[13px] font-bold text-on-surface">
+                <div className="hdr-pop menu-pop absolute right-0 top-[44px] z-50 w-[330px] overflow-hidden rounded-2xl p-2">
+                  <div className="flex items-center justify-between px-2.5 py-1.5">
+                    <span className="text-[12.5px] font-bold text-on-surface">
                       Notifications {unreadCount > 0 ? `(${unreadCount})` : ''}
                     </span>
                     {unreadCount > 0 ? (
                       <button
                         type="button"
                         onClick={markAllRead}
-                        className="text-[11.5px] font-bold text-brand-blue hover:underline"
+                        className="text-[11px] font-bold text-brand-blue hover:underline"
                       >
                         Mark all read
                       </button>
@@ -466,9 +527,9 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                     )}
                   </div>
 
-                  <div className="owner-scroll max-h-[320px] space-y-1 overflow-y-auto px-1">
+                  <div className="owner-scroll max-h-[300px] space-y-1 overflow-y-auto px-1">
                     {notifications.length === 0 ? (
-                      <div className="py-6 text-center text-[12px] text-on-surface-variant">
+                      <div className="py-5 text-center text-[11.5px] text-on-surface-variant">
                         No active QC alerts right now.
                       </div>
                     ) : (
@@ -481,13 +542,13 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                             setShowNotifications(false);
                             router.push(n.href);
                           }}
-                          className={`menu-item flex w-full flex-col rounded-xl px-3 py-2.5 text-left ${
+                          className={`menu-item flex w-full flex-col rounded-xl px-2.5 py-2 text-left ${
                             n.unread ? 'bg-brand-blue-soft/60' : 'opacity-75'
                           }`}
                         >
                           <div className="flex w-full items-center gap-2">
                             <span
-                              className="h-2 w-2 shrink-0 rounded-full"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
                               style={{
                                 background: !n.unread
                                   ? '#94a3b8'
@@ -498,10 +559,10 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                                       : '#1756a9',
                               }}
                             />
-                            <span className="flex-1 truncate text-[12px] font-bold text-on-surface">{n.title}</span>
+                            <span className="flex-1 truncate text-[11.5px] font-bold text-on-surface">{n.title}</span>
                             {!n.unread && <span className="text-[10px] font-semibold text-on-surface-variant">Read</span>}
                           </div>
-                          <p className="mt-1 pl-4 text-[11.5px] leading-snug text-on-surface-variant">{n.desc}</p>
+                          <p className="mt-0.5 pl-3.5 text-[11px] leading-snug text-on-surface-variant">{n.desc}</p>
                         </button>
                       ))
                     )}
@@ -510,51 +571,51 @@ export function QcShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            <span className="hdr-sep mx-1 hidden h-6 w-px md:block" aria-hidden />
+            <span className="hdr-sep mx-1 hidden h-5 w-px md:block" aria-hidden />
 
-            {/* Storefront-Identical Account Trigger & Popover */}
+            {/* Compact Account Trigger & Popover */}
             <div ref={accountRef} className="relative">
               <button
                 type="button"
                 onClick={() => setShowAccount((value) => !value)}
                 aria-label="Account menu"
                 aria-expanded={showAccount}
-                className="hdr-btn flex h-11 items-center gap-2.5 rounded-xl py-1 pl-1 pr-1 text-on-surface md:pr-2.5"
+                className="hdr-btn flex h-[36px] items-center gap-2 rounded-xl py-0.5 pl-1 pr-2 text-on-surface"
               >
-                <span className="hdr-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] text-[14px] font-bold">
+                <span className="hdr-avatar flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] text-[12px] font-bold">
                   {initialChar}
                 </span>
                 <span className="hidden min-w-0 text-left leading-tight md:block">
-                  <span className="block max-w-[130px] truncate text-[14px] font-semibold">
+                  <span className="block max-w-[110px] truncate text-[12.5px] font-semibold">
                     {profile.firstName}
                   </span>
                 </span>
                 <Icon
                   name="expand_more"
-                  className={`hidden !text-[18px] text-on-surface-variant transition-transform md:block ${
+                  className={`hidden !text-[15px] text-on-surface-variant transition-transform md:block ${
                     showAccount ? 'rotate-180' : ''
                   }`}
                 />
               </button>
 
               {showAccount && (
-                <div className="hdr-pop menu-pop absolute right-0 top-[52px] z-50 w-72 rounded-2xl p-2">
-                  <div className="mb-1 flex items-center gap-3 rounded-xl bg-surface-container p-3">
-                    <span className="hdr-avatar flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[15px] font-bold">
+                <div className="hdr-pop menu-pop absolute right-0 top-[44px] z-50 w-64 rounded-2xl p-2">
+                  <div className="mb-1 flex items-center gap-2.5 rounded-xl bg-surface-container p-2.5">
+                    <span className="hdr-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[13.5px] font-bold">
                       {initialChar}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-label-lg text-on-surface">{profile.name}</span>
-                      <span className="block truncate text-body-sm text-on-surface-variant">{profile.email}</span>
+                      <span className="block truncate text-[13px] font-bold text-on-surface">{profile.name}</span>
+                      <span className="block truncate text-[11.5px] text-on-surface-variant">{profile.email}</span>
                     </span>
                   </div>
 
                   <Link
                     href="/"
                     onClick={() => setShowAccount(false)}
-                    className="menu-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-body-md text-on-surface"
+                    className="menu-item flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[12.5px] font-medium text-on-surface"
                   >
-                    <Icon name="storefront" className="!text-[19px] text-on-surface-variant" />
+                    <Icon name="storefront" className="!text-[17px] text-on-surface-variant" />
                     Customer Storefront
                   </Link>
 
@@ -563,9 +624,9 @@ export function QcShell({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={() => void handleSignOut()}
-                    className="menu-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-body-md text-error"
+                    className="menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-error"
                   >
-                    <Icon name="logout" className="!text-[19px]" />
+                    <Icon name="logout" className="!text-[17px]" />
                     Sign out
                   </button>
                 </div>
