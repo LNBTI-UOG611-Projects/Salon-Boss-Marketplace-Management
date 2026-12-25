@@ -5,11 +5,18 @@ import { ThemeProvider } from "@/context/ThemeContext";
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
-      <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
-        {/* Left sidebar */}
+      <div className="owner-shell reference-operations-type" style={{ height: "100vh", overflow: "hidden" }}>
+        <div className="owner-backdrop" aria-hidden>
+          <span />
+          <span />
+          <span />
+          <i />
+        </div>
+
+        {/* Shared BOSSONE glassmorphic icon-rail sidebar */}
         <StockSidebar />
 
-        {/* Main content area */}
+        {/* Main operational workspace column */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
           <StockTopbar />
           <main style={{ flex: 1, overflow: "hidden" }}>

@@ -16,6 +16,11 @@ const ThemeContext = createContext<ThemeContextType>({
   setTheme: () => {},
 });
 
+function readDocumentTheme(): Theme {
+  if (typeof document === "undefined") return "light";
+  return document.documentElement.classList.contains("dark") ? "dark" : "light";
+}
+
 function applyThemeToDocument(theme: Theme) {
   const root = document.documentElement;
   root.setAttribute("data-theme", theme);
@@ -28,23 +33,39 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const saved = localStorage.getItem("bossone-theme") as Theme | null;
-    if (saved === "dark" || saved === "light") {
-      setThemeState(saved);
-      applyThemeToDocument(saved);
-    } else {
-      applyThemeToDocument("light");
-    }
+    const initial: Theme =
+      saved === "dark" || saved === "light" ? saved : readDocumentTheme();
+    setThemeState(initial);
+    applyThemeToDocument(initial);
+
+    // Stay in sync when shared <ThemeToggle /> toggles html.dark directly
+    const observer = new MutationObserver(() => {
+      const current = readDocumentTheme();
+      setThemeState(current);
+      if (document.documentElement.getAttribute("data-theme") !== current) {
+        document.documentElement.setAttribute("data-theme", current);
+      }
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    return () => observer.disconnect();
   }, []);
 
   const setTheme = (t: Theme) => {
     setThemeState(t);
-    localStorage.setItem("bossone-theme", t);
+    try {
+      localStorage.setItem("bossone-theme", t);
+    } catch {
+      // ignore private mode
+    }
     applyThemeToDocument(t);
   };
 
   const toggleTheme = () => {
-    const current = document.documentElement.getAttribute("data-theme");
-    setTheme(current === "dark" ? "light" : "dark");
+    const next: Theme = readDocumentTheme() === "dark" ? "light" : "dark";
+    setTheme(next);
   };
 
   return (
