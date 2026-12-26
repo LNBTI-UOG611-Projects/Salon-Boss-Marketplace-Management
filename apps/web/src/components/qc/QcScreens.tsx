@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReturnBoardDto, ReturnCaseDto } from '@bossone/shared';
@@ -261,8 +262,14 @@ export function QcDashboard() {
  * ========================================================================== */
 
 export function QcInspectionQueue() {
+  const searchParams = useSearchParams();
   const { board, loading, error } = useQcBoard();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
+
+  useEffect(() => {
+    const uq = searchParams.get('q');
+    if (uq !== null) setQuery(uq);
+  }, [searchParams]);
 
   const rows = (board?.pending ?? []).filter((o) =>
     `${o.orderNumber} ${o.customer} ${o.branch} ${o.sealId ?? ''}`.toLowerCase().includes(query.toLowerCase()),
