@@ -15,10 +15,18 @@ export default function WarehouseInventoryPage() {
   const [data, setData] = useState<WarehouseInventoryDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => searchParams.get("q") ?? "");
   const [filter, setFilter] = useState<StockFilter>("ALL");
   const [page, setPage] = useState(1);
   const [showMetrics, setShowMetrics] = useState(true);
+
+  useEffect(() => {
+    const urlQ = searchParams.get("q");
+    if (urlQ !== null) {
+      setQ(urlQ);
+      setPage(1);
+    }
+  }, [searchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
