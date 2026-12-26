@@ -1,3 +1,4 @@
+import { StockI18nBridge } from "@/components/stock/StockI18n";
 import { StockSidebar } from "@/components/stock/StockSidebar";
 import { StockTopbar } from "@/components/stock/StockTopbar";
 import { ThemeProvider } from "@/context/ThemeContext";
@@ -5,13 +6,19 @@ import { ThemeProvider } from "@/context/ThemeContext";
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
-      <div className="owner-shell reference-operations-type" style={{ height: "100vh", overflow: "hidden" }}>
+      <div
+        id="stock-workspace-root"
+        className="owner-shell reference-operations-type"
+        style={{ height: "100vh", overflow: "hidden", fontFamily: "var(--font-sans)" }}
+      >
         <div className="owner-backdrop" aria-hidden>
           <span />
           <span />
           <span />
           <i />
         </div>
+
+        <StockI18nBridge rootId="stock-workspace-root" />
 
         {/* Shared BOSSONE glassmorphic icon-rail sidebar */}
         <StockSidebar />
