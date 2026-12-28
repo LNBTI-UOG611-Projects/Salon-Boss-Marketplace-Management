@@ -7,15 +7,22 @@ import {
   refundRef,
   type AccActivityDto,
   type AccAttentionItemDto,
+  type AccCustomerDetailDto,
+  type AccCustomerListDto,
+  type AccCustomerRowDto,
   type AccDashboardDto,
+  type AccOnlinePaymentListDto,
+  type AccOnlinePaymentRowDto,
   type AccOrderDetailDto,
   type AccOrderListDto,
   type AccOrderRowDto,
+  type CustomerFinanceState,
+  type OnlinePaymentState,
   type Period,
 } from '@bossone/shared';
 import { Prisma } from '@prisma/client';
 import { DAY, personName } from '../common/actor';
-import { joinAddress } from '../insights/common';
+import { customerCode, joinAddress } from '../insights/common';
 import { periodRange } from '../insights/range';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AccListQuery } from './dto';
@@ -316,6 +323,125 @@ export class AccountantService {
       refunds,
       exceptions: o.exceptions.map((e) => ({ id: e.id, reference: exceptionRef(e.number), title: e.title, status: e.status, severity: e.severity, at: e.detectedAt.toISOString() })),
       timeline: o.events.map((e) => ({ status: e.status, note: e.note, by: personName(e.actor), at: e.createdAt.toISOString() })),
+    };
+  }
+
+  /* ---------------- Online payments ---------------- */
+
+  async onlinePayments(q: AccListQuery): Promise<AccOnlinePaymentListDto> {
+    const r = this.range(q, 'LAST_7');
+    const orders = await this.moneyOrders({ AND: [this.orderWhere({ ...q, method: 'ONLINE_CARD' }, r)] });
+    const rows: AccOnlinePaymentRowDto[] = orders.map((o) => {
+      const state: OnlinePaymentState = o.exceptions.length ? 'NEEDS_REVIEW' : o.paymentStatus === 'PAID' ? 'VERIFIED' : o.paymentStatus === 'FAILED' ? 'FAILED' : o.paymentStatus === 'REFUNDED' ? 'REFUNDED' : 'PENDING';
+      const row = orderRow(o);
+      return { orderId: o.id, orderNumber: row.orderNumber, customerId: o.userId, customer: row.customer, branch: row.branch, transactionRef: o.paymentRef, amount: money(o.total), placedAt: o.placedAt.toISOString(), paidAt: o.paidAt?.toISOString() ?? null, state, paymentStatus: o.paymentStatus };
+    });
+    const live = rows.filter((x) => !(x.state === 'PENDING' && orders.find((o) => o.id === x.orderId)?.status === 'CANCELLED'));
+    const tally = (s: OnlinePaymentState) => {
+      const l = live.filter((x) => x.state === s);
+      return [money(l.reduce((a, x) => a + Number(x.amount), 0)), l.length] as const;
+    };
+    const [verified, verifiedCount] = tally('VERIFIED');
+    const [pending, pendingCount] = tally('PENDING');
+    const [failed, failedCount] = tally('FAILED');
+    const [review, reviewCount] = tally('NEEDS_REVIEW');
+    const filtered = q.status && q.status !== 'ALL' ? rows.filter((x) => x.state === q.status) : rows;
+    return { ...pageOf(filtered, q.page ?? 1, q.pageSize ?? 20), summary: { verified, verifiedCount, pending, pendingCount, failed, failedCount, review, reviewCount } };
+  }
+
+  /* ---------------- Customers ---------------- */
+
+  private async customerRows(where: Prisma.UserWhereInput): Promise<AccCustomerRowDto[]> {
+    const users = await this.prisma.user.findMany({
+      where: { userType: 'CUSTOMER', deletedAt: null, ...where },
+      select: { id: true, fullName: true, email: true, phone: true, salons: { where: { archivedAt: null }, select: { tradeName: true, branchTag: true }, orderBy: { createdAt: 'asc' } } },
+      orderBy: { createdAt: 'desc' },
+      take: 2000,
+    });
+    if (users.length === 0) return [];
+    const ids = users.map((u) => u.id);
+    const [orders, refunds] = await Promise.all([
+      this.moneyOrders({ userId: { in: ids }, status: { not: 'CANCELLED' } }),
+      this.prisma.refundPayment.groupBy({ by: ['customerId'], where: { customerId: { in: ids } }, _sum: { amount: true } }),
+    ]);
+    const refundBy = new Map(refunds.map((r) => [r.customerId, Number(r._sum.amount ?? 0)]));
+    const byUser = new Map<string, MoneyOrder[]>();
+    for (const o of orders) byUser.set(o.userId, [...(byUser.get(o.userId) ?? []), o]);
+    return users.map((u) => {
+      const list = byUser.get(u.id) ?? [];
+      let confirmed = 0;
+      let cod = 0;
+      let onl = 0;
+      let review = false;
+      for (const o of list) {
+        const s = settle(o);
+        confirmed += s.paid;
+        if (o.paymentMethod === 'CASH_ON_DELIVERY') cod += s.outstanding;
+        else onl += s.outstanding;
+        if (o.exceptions.length) review = true;
+      }
+      const state: CustomerFinanceState = review ? 'NEEDS_REVIEW' : cod + onl > 0 ? 'PAYMENT_AWAITING' : 'UP_TO_DATE';
+      const first = u.salons[0];
+      return {
+        id: u.id,
+        code: customerCode(u.id),
+        name: personName(u) ?? 'Customer',
+        email: u.email,
+        phone: u.phone,
+        primarySalon: first ? [first.tradeName, first.branchTag].filter(Boolean).join(' · ') : null,
+        salons: u.salons.length,
+        orders: list.length,
+        confirmed: money(confirmed),
+        awaitingCod: money(cod),
+        awaitingOnline: money(onl),
+        refunds: money(refundBy.get(u.id) ?? 0),
+        state,
+      };
+    });
+  }
+
+  async customers(q: AccListQuery): Promise<AccCustomerListDto> {
+    const term = q.q?.trim();
+    const where: Prisma.UserWhereInput = term
+      ? {
+          OR: [
+            { fullName: { contains: term, mode: 'insensitive' } },
+            { email: { contains: term, mode: 'insensitive' } },
+            { phone: { contains: term } },
+            { salons: { some: { tradeName: { contains: term, mode: 'insensitive' } } } },
+          ],
+        }
+      : {};
+    let rows = await this.customerRows(where);
+    if (term && /^CUST-/i.test(term)) rows = (await this.customerRows({})).filter((r) => r.code.toLowerCase().startsWith(term.toLowerCase()));
+    const filtered = q.status && q.status !== 'ALL' ? rows.filter((r) => r.state === q.status) : rows;
+    const sum = (k: 'confirmed' | 'awaitingCod' | 'awaitingOnline') => money(rows.reduce((s, r) => s + Number(r[k]), 0));
+    return {
+      ...pageOf(filtered, q.page ?? 1, q.pageSize ?? 20),
+      summary: { customers: rows.length, confirmed: sum('confirmed'), awaitingCod: sum('awaitingCod'), awaitingOnline: sum('awaitingOnline'), issues: rows.filter((r) => r.state === 'NEEDS_REVIEW').length },
+    };
+  }
+
+  async customer(id: string): Promise<AccCustomerDetailDto> {
+    const [row] = await this.customerRows({ id });
+    if (!row) throw new NotFoundException('Customer not found');
+    const [orders, salons, credits, issues] = await Promise.all([
+      this.moneyOrders({ userId: id }),
+      this.prisma.salon.findMany({ where: { ownerId: id, archivedAt: null }, select: { tradeName: true, branchTag: true, city: true } }),
+      this.prisma.creditNote.aggregate({ where: { customerId: id }, _sum: { amount: true } }),
+      this.prisma.businessException.findMany({ where: { area: 'FINANCE', status: { not: 'RESOLVED' }, order: { userId: id } }, select: { number: true, title: true, order: { select: { number: true, placedAt: true } } } }),
+    ]);
+    const branchOrders = new Map<string, number>();
+    for (const o of orders) branchOrders.set(o.shipLabel, (branchOrders.get(o.shipLabel) ?? 0) + 1);
+    return {
+      ...row,
+      branches: salons.map((s) => {
+        const name = [s.tradeName, s.branchTag].filter(Boolean).join(' · ');
+        return { name, city: s.city, orders: branchOrders.get(s.tradeName) ?? branchOrders.get(name) ?? 0 };
+      }),
+      creditNotes: money(credits._sum.amount),
+      issues: issues.map((e) => ({ reference: exceptionRef(e.number), title: e.title, orderNumber: e.order ? orderNumber(e.order.number, e.order.placedAt) : null })),
+      recentOrders: orders.slice(0, 10).map(orderRow),
     };
   }
 

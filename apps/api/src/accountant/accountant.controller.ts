@@ -35,4 +35,22 @@ export class AccountantController {
   order(@Param('id', ParseUUIDPipe) id: string) {
     return this.acc.order(id);
   }
+
+  @Get('customers')
+  customers(@Query() q: AccListQuery) {
+    return this.acc.customers(q);
+  }
+
+  @Get('customers/:id')
+  customer(@Param('id', ParseUUIDPipe) id: string) {
+    return this.acc.customer(id);
+  }
+
+  /* ---- Payments & collections ---- */
+
+  @RequirePermissions('finance.close', 'payments.verify')
+  @Get('online-payments')
+  onlinePayments(@Query() q: AccListQuery) {
+    return this.acc.onlinePayments(q);
+  }
 }
