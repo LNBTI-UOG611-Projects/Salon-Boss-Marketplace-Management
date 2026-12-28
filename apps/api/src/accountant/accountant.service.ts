@@ -16,6 +16,7 @@ import {
   type AccOrderDetailDto,
   type AccOrderListDto,
   type AccOrderRowDto,
+  type AccOutstandingListDto,
   type CustomerFinanceState,
   type OnlinePaymentState,
   type Period,
@@ -323,6 +324,21 @@ export class AccountantService {
       refunds,
       exceptions: o.exceptions.map((e) => ({ id: e.id, reference: exceptionRef(e.number), title: e.title, status: e.status, severity: e.severity, at: e.detectedAt.toISOString() })),
       timeline: o.events.map((e) => ({ status: e.status, note: e.note, by: personName(e.actor), at: e.createdAt.toISOString() })),
+    };
+  }
+
+  /* ---------------- Outstanding balances ---------------- */
+
+  async outstanding(q: AccListQuery): Promise<AccOutstandingListDto> {
+    const r = this.range(q, 'LAST_90');
+    const rows = (await this.moneyOrders({ AND: [this.orderWhere(q, r), { status: { not: 'CANCELLED' } }] })).map(orderRow).filter((x) => Number(x.outstanding) > 0);
+    const sum = (list: AccOrderRowDto[]) => money(list.reduce((s, x) => s + Number(x.outstanding), 0));
+    const online = rows.filter((x) => x.paymentMethod === 'ONLINE_CARD');
+    const cod = rows.filter((x) => x.paymentMethod === 'CASH_ON_DELIVERY' && x.settlement !== 'PARTIAL');
+    const partial = rows.filter((x) => x.settlement === 'PARTIAL');
+    return {
+      ...pageOf(this.filterState(rows, q.status), q.page ?? 1, q.pageSize ?? 20),
+      summary: { total: sum(rows), orders: rows.length, online: sum(online), onlineCount: online.length, cod: sum(cod), codCount: cod.length, partial: sum(partial), partialCount: partial.length },
     };
   }
 

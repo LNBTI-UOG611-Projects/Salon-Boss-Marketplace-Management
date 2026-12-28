@@ -3,8 +3,9 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../auth/auth-user';
 import { CurrentUser, RequirePermissions } from '../auth/decorators';
 import { AccountantService } from './accountant.service';
+import { AdjustmentsService } from './adjustments.service';
 import { CashService } from './cash.service';
-import { AccListQuery, ClosingDayQuery, RecordHandoverDto } from './dto';
+import { AccListQuery, ClosingDayQuery, DifferenceReviewDto, RecordHandoverDto } from './dto';
 
 /**
  * Accountant workspace API. Every route needs a signed-in staff account with `finance.close`
@@ -20,6 +21,7 @@ export class AccountantController {
   constructor(
     private readonly acc: AccountantService,
     private readonly cash: CashService,
+    private readonly corrections: AdjustmentsService,
   ) {}
 
   /* ---- Overview ---- */
@@ -79,6 +81,23 @@ export class AccountantController {
   @Post('handovers')
   recordHandover(@CurrentUser() user: AuthUser, @Body() body: RecordHandoverDto) {
     return this.cash.recordHandover(user, body);
+  }
+
+  @Get('outstanding')
+  outstanding(@Query() q: AccListQuery) {
+    return this.acc.outstanding(q);
+  }
+
+  @RequirePermissions('finance.close', 'payments.reconcile')
+  @Get('differences')
+  differences(@Query() q: AccListQuery) {
+    return this.corrections.differences(q);
+  }
+
+  @RequirePermissions('finance.close', 'payments.reconcile')
+  @Post('differences/:key/review')
+  reviewDifference(@CurrentUser() user: AuthUser, @Param('key', ParseUUIDPipe) key: string, @Body() body: DifferenceReviewDto) {
+    return this.corrections.reviewDifference(user, key, body);
   }
 
   /* ---- Records ---- */
