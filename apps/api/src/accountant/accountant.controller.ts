@@ -5,7 +5,7 @@ import { CurrentUser, RequirePermissions } from '../auth/decorators';
 import { AccountantService } from './accountant.service';
 import { AdjustmentsService } from './adjustments.service';
 import { CashService } from './cash.service';
-import { AccListQuery, ClosingDayQuery, DifferenceReviewDto, RecordHandoverDto, RecordRefundDto } from './dto';
+import { AccListQuery, AdjustmentDecisionDto, ClosingDayQuery, CreateAdjustmentDto, DifferenceReviewDto, RecordHandoverDto, RecordRefundDto } from './dto';
 
 /**
  * Accountant workspace API. Every route needs a signed-in staff account with `finance.close`
@@ -112,6 +112,30 @@ export class AccountantController {
   @Post('refunds')
   recordRefund(@CurrentUser() user: AuthUser, @Body() body: RecordRefundDto) {
     return this.corrections.recordRefund(user, body);
+  }
+
+  @RequirePermissions('finance.close', 'adjustments.manage')
+  @Get('adjustments')
+  adjustments(@Query() q: AccListQuery) {
+    return this.corrections.adjustments(q);
+  }
+
+  @RequirePermissions('finance.close', 'adjustments.manage')
+  @Post('adjustments')
+  createAdjustment(@CurrentUser() user: AuthUser, @Body() body: CreateAdjustmentDto) {
+    return this.corrections.createAdjustment(user, body);
+  }
+
+  @RequirePermissions('finance.close', 'adjustments.manage')
+  @Post('adjustments/:id/decision')
+  decideAdjustment(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: AdjustmentDecisionDto) {
+    return this.corrections.decideAdjustment(user, id, body.approve, body.note);
+  }
+
+  @RequirePermissions('finance.close', 'adjustments.manage')
+  @Get('approvals')
+  approvals() {
+    return this.corrections.approvals();
   }
 
   /* ---- Records ---- */

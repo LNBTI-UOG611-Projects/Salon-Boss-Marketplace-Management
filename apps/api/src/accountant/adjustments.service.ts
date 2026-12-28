@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   adjustmentRef,
   orderNumber,
   refundRef,
   type AccAdjustmentDto,
+  type AccAdjustmentListDto,
+  type AccApprovalsDto,
   type AccDifferenceDto,
   type AccDifferenceListDto,
   type AccRefundCaseDto,
@@ -19,7 +21,7 @@ import { actorOf, clean, personName } from '../common/actor';
 import { ExceptionsService } from '../exceptions/exceptions.service';
 import { periodRange } from '../insights/range';
 import { PrismaService } from '../prisma/prisma.service';
-import type { AccListQuery, DifferenceReviewDto, RecordRefundDto } from './dto';
+import type { AccListQuery, CreateAdjustmentDto, DifferenceReviewDto, RecordRefundDto } from './dto';
 import {
   cents,
   customerName,
@@ -82,6 +84,103 @@ export class AdjustmentsService {
   async forOrder(orderId: string): Promise<AccAdjustmentDto[]> {
     const rows = await this.prisma.financialAdjustment.findMany({ where: { orderId }, include: adjustmentInclude, orderBy: { createdAt: 'asc' } });
     return rows.map((a) => this.adjustmentDto(a));
+  }
+
+  async adjustments(q: AccListQuery): Promise<AccAdjustmentListDto> {
+    const r = periodRange(q.period ?? 'LAST_90', q.from, q.to);
+    const term = q.q?.trim();
+    const n = term ? numberFrom(term) : null;
+    const search = orderSearch(term);
+    const where: Prisma.FinancialAdjustmentWhereInput = {
+      createdAt: { gte: new Date(r.from), lt: new Date(r.to) },
+      ...(q.type && (q.type as string) in { DAMAGED_IN_TRANSIT: 1, BILLING_CORRECTION: 1, TIER_DISCOUNT: 1, GATEWAY_FEE: 1, PACK_CORRECTION: 1, WRITE_OFF: 1, OTHER: 1 } ? { type: q.type as AccAdjustmentDto['type'] } : {}),
+      ...(term ? { OR: [...(n ? [{ number: n }] : []), { reason: { contains: term, mode: 'insensitive' as const } }, ...(search ? [{ order: search }] : [])] } : {}),
+    };
+    const rows = (await this.prisma.financialAdjustment.findMany({ where, include: adjustmentInclude, orderBy: { createdAt: 'desc' }, take: 5000 })).map((a) => this.adjustmentDto(a));
+    const filtered = q.status && q.status !== 'ALL' ? rows.filter((a) => a.status === q.status) : rows;
+    return {
+      ...pageOf(filtered, q.page ?? 1, q.pageSize ?? 20),
+      summary: {
+        total: rows.length,
+        net: money(rows.filter((a) => a.status === 'APPROVED').reduce((s, a) => s + Number(a.difference), 0)),
+        waiting: rows.filter((a) => a.status === 'PENDING_APPROVAL').length,
+        approved: rows.filter((a) => a.status === 'APPROVED').length,
+        rejected: rows.filter((a) => a.status === 'REJECTED').length,
+      },
+    };
+  }
+
+  async createAdjustment(user: AuthUser, body: CreateAdjustmentDto): Promise<AccAdjustmentDto> {
+    const order = await this.prisma.order.findUnique({ where: { id: body.orderId }, select: ORDER_MONEY_SELECT });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status === 'CANCELLED') throw new BadRequestException('A cancelled order cannot be adjusted');
+    const pending = await this.prisma.financialAdjustment.count({ where: { orderId: order.id, status: 'PENDING_APPROVAL' } });
+    if (pending) throw new ConflictException('This order already has an adjustment waiting for approval');
+    const original = settle(order).due;
+    const adjusted = cents(body.adjustedAmount);
+    if (adjusted === original) throw new BadRequestException('The adjusted amount is the same as the current amount due');
+    if (adjusted > original * 3 + 1) throw new BadRequestException('The adjusted amount is far above the order total. Check the figure.');
+    const difference = cents(adjusted - original);
+    const created = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.financialAdjustment.create({
+        data: {
+          orderId: order.id,
+          customerId: order.userId,
+          type: body.type,
+          originalAmount: original.toFixed(2),
+          adjustedAmount: adjusted.toFixed(2),
+          difference: difference.toFixed(2),
+          reason: body.reason.trim(),
+          evidenceRef: clean(body.evidenceRef),
+          createdById: user.id,
+        },
+        include: adjustmentInclude,
+      });
+      await this.audit.record({ ...actorOf(user), action: 'adjustment.create', entityType: 'FinancialAdjustment', entityId: row.id, newValues: { order: order.id, type: body.type, original, adjusted, difference }, reason: body.reason }, tx);
+      return row;
+    });
+    return this.adjustmentDto(created);
+  }
+
+  async decideAdjustment(user: AuthUser, id: string, approve: boolean, note: string): Promise<AccAdjustmentDto> {
+    const text = clean(note);
+    if (!text || text.length < 3) throw new BadRequestException('Give a reason for the decision');
+    const row = await this.prisma.financialAdjustment.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Adjustment not found');
+    const status = approve ? 'APPROVED' : 'REJECTED';
+    const self = row.createdById === user.id;
+    await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.financialAdjustment.updateMany({ where: { id, status: 'PENDING_APPROVAL' }, data: { status, decidedById: user.id, decidedAt: new Date(), decisionNote: text } });
+      if (moved.count === 0) throw new ConflictException('This adjustment has already been decided');
+      await this.audit.record(
+        { ...actorOf(user), action: approve ? (self ? 'adjustment.approve_self_approved' : 'adjustment.approve') : 'adjustment.reject', entityType: 'FinancialAdjustment', entityId: id, oldValues: { status: 'PENDING_APPROVAL' }, newValues: { status, difference: money(row.difference) }, reason: text },
+        tx,
+      );
+    });
+    const fresh = await this.prisma.financialAdjustment.findUniqueOrThrow({ where: { id }, include: adjustmentInclude });
+    return this.adjustmentDto(fresh);
+  }
+
+  /* ---------------- Approvals ---------------- */
+
+  async approvals(): Promise<AccApprovalsDto> {
+    const [adjustments, returns, cancellations, history, approved, rejected] = await Promise.all([
+      this.prisma.financialAdjustment.findMany({ where: { status: 'PENDING_APPROVAL' }, include: adjustmentInclude, orderBy: { createdAt: 'asc' } }),
+      this.prisma.returnCase.findMany({ where: { status: 'OPEN' }, include: { order: { select: { ...orderBrief.select, total: true } }, customer: person }, orderBy: { createdAt: 'asc' } }),
+      this.prisma.cancellationRequest.findMany({ where: { status: 'PENDING' }, include: { order: { select: { ...orderBrief.select, total: true } }, customer: person }, orderBy: { createdAt: 'asc' } }),
+      this.prisma.financialAdjustment.findMany({ where: { status: { not: 'PENDING_APPROVAL' } }, include: adjustmentInclude, orderBy: { decidedAt: 'desc' }, take: 30 }),
+      this.prisma.financialAdjustment.count({ where: { status: 'APPROVED' } }),
+      this.prisma.financialAdjustment.count({ where: { status: 'REJECTED' } }),
+    ]);
+    const pending: AccApprovalsDto['pending'] = [
+      ...adjustments.map((a) => {
+        const d = this.adjustmentDto(a);
+        return { kind: 'ADJUSTMENT' as const, id: a.id, reference: d.reference, orderId: a.orderId, orderNumber: d.orderNumber, customer: d.customer, amount: d.difference, summary: a.reason, submittedBy: d.createdBy, at: d.createdAt };
+      }),
+      ...returns.map((c) => ({ kind: 'RETURN' as const, id: c.id, reference: returnRef(c.number), orderId: c.orderId, orderNumber: orderNumber(c.order.number, c.order.placedAt), customer: customerName(c.order), amount: money(c.order.total), summary: c.customerNote ?? `Customer asks for ${c.requestedOutcome.toLowerCase().replace('_', ' ')}`, submittedBy: personName(c.customer), at: c.createdAt.toISOString() })),
+      ...cancellations.map((c) => ({ kind: 'CANCELLATION' as const, id: c.id, reference: orderNumber(c.order.number, c.order.placedAt), orderId: c.orderId, orderNumber: orderNumber(c.order.number, c.order.placedAt), customer: customerName(c.order), amount: money(c.order.total), summary: c.reason, submittedBy: personName(c.customer), at: c.createdAt.toISOString() })),
+    ].sort((a, b) => a.at.localeCompare(b.at));
+    return { pending, history: history.map((a) => this.adjustmentDto(a)), summary: { pending: pending.length, approved, rejected } };
   }
 
   /* ---------------- Refunds ---------------- */
