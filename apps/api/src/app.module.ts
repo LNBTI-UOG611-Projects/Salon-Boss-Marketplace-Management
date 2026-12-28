@@ -8,6 +8,7 @@ import { StorageModule } from './common/storage/storage.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { LoyaltyModule } from './loyalty/loyalty.module';
+import { AccountantModule } from './accountant/accountant.module';
 import { CustomersModule } from './customers/customers.module';
 import { ProductsModule } from './products/products.module';
 import { OrdersModule } from './orders/orders.module';
@@ -30,6 +31,7 @@ import { HealthController } from './health.controller';
     AuthModule,
     NotificationsModule,
     LoyaltyModule,
+    AccountantModule,
     CustomersModule,
     ProductsModule,
     OrdersModule,
