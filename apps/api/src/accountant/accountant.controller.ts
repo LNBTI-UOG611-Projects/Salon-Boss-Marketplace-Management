@@ -2,6 +2,7 @@ import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '../auth/decorators';
 import { AccountantService } from './accountant.service';
+import { CashService } from './cash.service';
 import { AccListQuery } from './dto';
 
 /**
@@ -17,6 +18,7 @@ import { AccListQuery } from './dto';
 export class AccountantController {
   constructor(
     private readonly acc: AccountantService,
+    private readonly cash: CashService,
   ) {}
 
   /* ---- Overview ---- */
@@ -52,5 +54,17 @@ export class AccountantController {
   @Get('online-payments')
   onlinePayments(@Query() q: AccListQuery) {
     return this.acc.onlinePayments(q);
+  }
+
+  @RequirePermissions('finance.close', 'payments.reconcile')
+  @Get('cod')
+  cod(@Query() q: AccListQuery) {
+    return this.cash.cod(q);
+  }
+
+  @RequirePermissions('finance.close', 'payments.reconcile')
+  @Get('cod/deliverers/:delivererId/pending')
+  pending(@Param('delivererId', ParseUUIDPipe) delivererId: string) {
+    return this.cash.pendingCollections(delivererId);
   }
 }
