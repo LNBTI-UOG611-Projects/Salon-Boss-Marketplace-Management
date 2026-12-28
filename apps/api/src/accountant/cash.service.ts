@@ -1,13 +1,45 @@
-import { Injectable } from '@nestjs/common';
-import { orderNumber, type AccCodListDto, type AccCodRowDto, type AccDelivererCashDto, type AccPendingCollectionDto, type HandoverState } from '@bossone/shared';
-import { personName } from '../common/actor';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  handoverRef,
+  orderNumber,
+  refundRef,
+  type AccClosingDayDto,
+  type AccCodListDto,
+  type AccCodRowDto,
+  type AccDelivererCashDto,
+  type AccHandoverDto,
+  type AccPendingCollectionDto,
+  type HandoverState,
+  type PagedDto,
+} from '@bossone/shared';
+import { Prisma } from '@prisma/client';
+import type { AuthUser } from '../auth/auth-user';
+import { AuditService } from '../audit/audit.service';
+import { actorOf, clean, colomboDayStart, colomboToday, DAY, personName } from '../common/actor';
+import { ExceptionsService } from '../exceptions/exceptions.service';
 import { orderPeople } from '../insights/common';
 import { periodRange } from '../insights/range';
 import { PrismaService } from '../prisma/prisma.service';
-import type { AccListQuery } from './dto';
-import { cents, customerName, money, ORDER_MONEY_SELECT, orderSearch, pageOf, settle } from './ledger';
+import type { AccListQuery, RecordHandoverDto } from './dto';
+import {
+  cents,
+  customerName,
+  exceptionRef,
+  expenseRef,
+  money,
+  ORDER_MONEY_SELECT,
+  orderSearch,
+  pageOf,
+  settle,
+} from './ledger';
 
 const person = { select: { fullName: true, email: true, employeeCode: true } } as const;
+const handoverInclude = {
+  deliverer: person,
+  receivedBy: person,
+  lines: { include: { codCollection: { include: { order: { select: { id: true, number: true, placedAt: true, shipName: true, user: { select: { fullName: true, email: true } } } } } } } },
+} satisfies Prisma.CashHandoverInclude;
+type HandoverRecord = Prisma.CashHandoverGetPayload<{ include: typeof handoverInclude }>;
 
 /**
  * COD cash custody. A deliverer's recorded collection is what pays the customer's order (set by the
@@ -18,6 +50,8 @@ const person = { select: { fullName: true, email: true, employeeCode: true } } a
 export class CashService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly exceptions: ExceptionsService,
   ) {}
 
   /* ---------------- COD board ---------------- */
@@ -132,5 +166,137 @@ export class CashService {
       include: { order: { select: { id: true, number: true, placedAt: true, shipName: true, user: { select: { fullName: true, email: true } } } } },
     });
     return rows.map((c) => ({ id: c.id, orderId: c.orderId, orderNumber: orderNumber(c.order.number, c.order.placedAt), customer: customerName(c.order), amount: money(c.amount), at: c.createdAt.toISOString() }));
+  }
+
+  /* ---------------- Handovers ---------------- */
+
+  private handoverDto(h: HandoverRecord, exRef: string | null): AccHandoverDto {
+    return {
+      id: h.id,
+      reference: handoverRef(h.number),
+      delivererId: h.delivererId,
+      deliverer: personName(h.deliverer) ?? 'Deliverer',
+      receivedBy: personName(h.receivedBy) ?? 'Accountant',
+      expected: money(h.expectedAmount),
+      counted: money(h.countedAmount),
+      difference: money(h.difference),
+      note: h.note,
+      exceptionRef: exRef,
+      at: h.handedOverAt.toISOString(),
+      collections: h.lines.map((l) => ({ id: l.codCollectionId, orderId: l.codCollection.orderId, orderNumber: orderNumber(l.codCollection.order.number, l.codCollection.order.placedAt), customer: customerName(l.codCollection.order), amount: money(l.amount), at: l.codCollection.createdAt.toISOString() })),
+    };
+  }
+
+  async handovers(q: AccListQuery): Promise<PagedDto<AccHandoverDto>> {
+    const r = periodRange(q.period ?? 'LAST_30', q.from, q.to);
+    const page = q.page ?? 1;
+    const pageSize = q.pageSize ?? 20;
+    const where: Prisma.CashHandoverWhereInput = { handedOverAt: { gte: new Date(r.from), lt: new Date(r.to) } };
+    const [total, rows] = await Promise.all([
+      this.prisma.cashHandover.count({ where }),
+      this.prisma.cashHandover.findMany({ where, include: handoverInclude, orderBy: { handedOverAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+    ]);
+    const exIds = rows.map((h) => h.exceptionId).filter((x): x is string => !!x);
+    const exs = exIds.length ? await this.prisma.businessException.findMany({ where: { id: { in: exIds } }, select: { id: true, number: true } }) : [];
+    const ref = new Map(exs.map((e) => [e.id, exceptionRef(e.number)]));
+    return { items: rows.map((h) => this.handoverDto(h, h.exceptionId ? (ref.get(h.exceptionId) ?? null) : null)), total, page, pageSize };
+  }
+
+  /**
+   * Records cash a deliverer hands over. The expected amount is the sum of the chosen collections
+   * (never typed in). A difference is kept on the handover and raised as a finance exception.
+   */
+  async recordHandover(user: AuthUser, body: RecordHandoverDto): Promise<AccHandoverDto> {
+    const ids = [...new Set(body.collectionIds)];
+    const deliverer = await this.prisma.user.findUnique({ where: { id: body.delivererId }, select: { id: true, fullName: true, email: true } });
+    if (!deliverer) throw new NotFoundException('Deliverer not found');
+    const counted = cents(body.countedAmount);
+    const created = await this.prisma.$transaction(
+      async (tx) => {
+        const cols = await tx.codCollection.findMany({ where: { id: { in: ids } }, select: { id: true, amount: true, collectedById: true, handoverLine: { select: { id: true } } } });
+        if (cols.length !== ids.length) throw new BadRequestException('Some of the chosen collections no longer exist. Refresh and try again.');
+        if (cols.some((c) => c.collectedById !== deliverer.id)) throw new BadRequestException('Choose only collections recorded by this deliverer');
+        if (cols.some((c) => c.handoverLine)) throw new ConflictException('Some of this cash has already been handed over. Refresh and try again.');
+        const expected = cents(cols.reduce((s, c) => s + Number(c.amount), 0));
+        const difference = cents(counted - expected);
+        const h = await tx.cashHandover.create({
+          data: {
+            delivererId: deliverer.id,
+            receivedById: user.id,
+            expectedAmount: expected.toFixed(2),
+            countedAmount: counted.toFixed(2),
+            difference: difference.toFixed(2),
+            note: clean(body.note),
+            lines: { create: cols.map((c) => ({ codCollectionId: c.id, amount: c.amount })) },
+          },
+        });
+        await this.audit.record(
+          { ...actorOf(user), action: difference === 0 ? 'handover.record' : 'handover.record_difference', entityType: 'CashHandover', entityId: h.id, newValues: { deliverer: deliverer.id, collections: ids.length, expected, counted, difference }, reason: clean(body.note) },
+          tx,
+        );
+        return { id: h.id, number: h.number, expected, difference };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+    let exRef: string | null = null;
+    if (created.difference !== 0) {
+      const ex = await this.exceptions.raise(user, {
+        type: 'COD_DIFFERENCE',
+        severity: Math.abs(created.difference) >= 10_000 ? 'HIGH' : 'MEDIUM',
+        title: `${handoverRef(created.number)}: ${personName(deliverer)} handed over LKR ${money(counted)} for LKR ${money(created.expected)} collected`,
+        details: clean(body.note) ?? undefined,
+        expectedAmount: created.expected,
+        actualAmount: counted,
+      });
+      await this.prisma.cashHandover.update({ where: { id: created.id }, data: { exceptionId: ex.id } });
+      exRef = ex.reference;
+    }
+    const h = await this.prisma.cashHandover.findUniqueOrThrow({ where: { id: created.id }, include: handoverInclude });
+    return this.handoverDto(h, exRef);
+  }
+
+  /* ---------------- Daily closing breakdown ---------------- */
+
+  async closingDay(date: string): Promise<AccClosingDayDto> {
+    if (date > colomboToday()) throw new BadRequestException('Choose today or an earlier date');
+    const start = colomboDayStart(date);
+    const end = new Date(start.getTime() + DAY);
+    const inDay = { gte: start, lt: end };
+    const dayDate = new Date(`${date}T00:00:00Z`);
+    const [online, cod, handovers, refunds, expenses, closing, pendingOnline, heldAll, diffs] = await Promise.all([
+      this.prisma.order.aggregate({ where: { paymentMethod: 'ONLINE_CARD', paymentStatus: { in: ['PAID', 'REFUNDED'] }, paidAt: inDay }, _sum: { total: true }, _count: true }),
+      this.prisma.codCollection.aggregate({ where: { createdAt: inDay }, _sum: { amount: true }, _count: true }),
+      this.prisma.cashHandover.aggregate({ where: { handedOverAt: inDay }, _sum: { countedAmount: true } }),
+      this.prisma.refundPayment.findMany({ where: { paidAt: inDay }, include: { order: { select: { number: true, placedAt: true } } } }),
+      this.prisma.expense.findMany({ where: { status: 'PAID', expenseDate: dayDate } }),
+      this.prisma.financialClosing.findUnique({ where: { businessDate: dayDate } }),
+      this.prisma.order.count({ where: { paymentMethod: 'ONLINE_CARD', paymentStatus: 'PENDING', status: { not: 'CANCELLED' }, placedAt: inDay } }),
+      this.prisma.codCollection.aggregate({ where: { createdAt: { lt: end }, handoverLine: null }, _sum: { amount: true }, _count: true }),
+      this.prisma.businessException.count({ where: { area: 'FINANCE', status: { not: 'RESOLVED' }, detectedAt: { lt: end } } }),
+    ]);
+    const onlineTotal = Number(online._sum.total ?? 0);
+    const codTotal = Number(cod._sum.amount ?? 0);
+    const items = [
+      ...refunds.map((f) => ({ kind: 'REFUND' as const, reference: refundRef(f.number), description: `Refund for ${orderNumber(f.order.number, f.order.placedAt)} (${f.method.replace('_', ' ').toLowerCase()})`, amount: money(f.amount) })),
+      ...expenses.map((e) => ({ kind: 'EXPENSE' as const, reference: expenseRef(e.number, e.expenseDate), description: e.description, amount: money(e.amount) })),
+    ];
+    const paidOut = items.reduce((s, i) => s + Number(i.amount), 0);
+    const deliverers = await this.delivererCash(start, end);
+    const noReceipt = expenses.filter((e) => !e.receiptPath).length;
+    return {
+      date,
+      received: { online: money(onlineTotal), onlineCount: online._count, cod: money(codTotal), codCount: cod._count, total: money(onlineTotal + codTotal) },
+      cash: { collected: money(codTotal), handedOver: money(handovers._sum.countedAmount), awaiting: money(heldAll._sum.amount), deliverers },
+      paidOut: { items, total: money(paidOut) },
+      net: money(onlineTotal + codTotal - paidOut),
+      checklist: [
+        { key: 'ONLINE_CONFIRMED', done: pendingOnline === 0, detail: pendingOnline === 0 ? 'Every online payment of the day is confirmed or failed' : `${pendingOnline} online payment(s) still waiting for the provider` },
+        { key: 'CASH_HANDED_OVER', done: heldAll._count === 0, detail: heldAll._count === 0 ? 'All COD cash is with the Accountant' : `LKR ${money(heldAll._sum.amount)} still held by deliverers (${heldAll._count} collection(s))` },
+        { key: 'REFUNDS_POSTED', done: true, detail: `${refunds.length} refund payout(s) recorded` },
+        { key: 'RECEIPTS_UPLOADED', done: noReceipt === 0, detail: noReceipt === 0 ? `${expenses.length} paid expense(s), all with receipts` : `${noReceipt} paid expense(s) without a receipt` },
+        { key: 'DIFFERENCES_REVIEWED', done: diffs === 0, detail: diffs === 0 ? 'No open payment differences' : `${diffs} payment difference(s) still open` },
+      ],
+      closing: closing ? { id: closing.id, status: closing.status, notes: closing.notes, submittedAt: closing.submittedAt?.toISOString() ?? null, ownerReviewNote: closing.ownerReviewNote } : null,
+    };
   }
 }

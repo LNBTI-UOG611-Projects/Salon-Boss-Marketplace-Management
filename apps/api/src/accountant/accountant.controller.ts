@@ -1,9 +1,10 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { RequirePermissions } from '../auth/decorators';
+import type { AuthUser } from '../auth/auth-user';
+import { CurrentUser, RequirePermissions } from '../auth/decorators';
 import { AccountantService } from './accountant.service';
 import { CashService } from './cash.service';
-import { AccListQuery } from './dto';
+import { AccListQuery, ClosingDayQuery, RecordHandoverDto } from './dto';
 
 /**
  * Accountant workspace API. Every route needs a signed-in staff account with `finance.close`
@@ -66,5 +67,24 @@ export class AccountantController {
   @Get('cod/deliverers/:delivererId/pending')
   pending(@Param('delivererId', ParseUUIDPipe) delivererId: string) {
     return this.cash.pendingCollections(delivererId);
+  }
+
+  @RequirePermissions('finance.close', 'payments.reconcile')
+  @Get('handovers')
+  handovers(@Query() q: AccListQuery) {
+    return this.cash.handovers(q);
+  }
+
+  @RequirePermissions('finance.close', 'payments.reconcile')
+  @Post('handovers')
+  recordHandover(@CurrentUser() user: AuthUser, @Body() body: RecordHandoverDto) {
+    return this.cash.recordHandover(user, body);
+  }
+
+  /* ---- Records ---- */
+
+  @Get('closing-day')
+  closingDay(@Query() q: ClosingDayQuery) {
+    return this.cash.closingDay(q.date);
   }
 }
