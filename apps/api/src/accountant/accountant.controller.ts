@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '../auth/decorators';
 import { AccountantService } from './accountant.service';
@@ -24,5 +24,15 @@ export class AccountantController {
   @Get('dashboard')
   dashboard(@Query() q: AccListQuery) {
     return this.acc.dashboard(q);
+  }
+
+  @Get('orders')
+  orders(@Query() q: AccListQuery) {
+    return this.acc.orders(q);
+  }
+
+  @Get('orders/:id')
+  order(@Param('id', ParseUUIDPipe) id: string) {
+    return this.acc.order(id);
   }
 }

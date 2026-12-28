@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   adjustmentRef,
   creditNoteNumber,
@@ -8,13 +8,18 @@ import {
   type AccActivityDto,
   type AccAttentionItemDto,
   type AccDashboardDto,
+  type AccOrderDetailDto,
+  type AccOrderListDto,
+  type AccOrderRowDto,
   type Period,
 } from '@bossone/shared';
 import { Prisma } from '@prisma/client';
 import { DAY, personName } from '../common/actor';
+import { joinAddress } from '../insights/common';
 import { periodRange } from '../insights/range';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AccListQuery } from './dto';
+import { AdjustmentsService } from './adjustments.service';
 import {
   cents,
   customerName,
@@ -22,6 +27,9 @@ import {
   expenseRef,
   money,
   ORDER_MONEY_SELECT,
+  orderRow,
+  orderSearch,
+  pageOf,
   returnRef,
   settle,
   type MoneyOrder,
@@ -41,6 +49,7 @@ const colomboDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString
 export class AccountantService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly adjustments: AdjustmentsService,
   ) {}
 
   range(q: { period?: Period; from?: string; to?: string }, fallback: Period = 'LAST_30') {
@@ -211,6 +220,102 @@ export class AccountantService {
         .slice(0, 5)
         .map((p) => ({ name: p.name, sku: p.sku, units: p.units, packs: p.per ? Math.round((p.units / p.per) * 10) / 10 : null, value: money(p.value) })),
       counts: { approvals: pendingAdj + openReturns.length, refundsWaiting: openReturns.length, handoversWaiting: handoversWaiting.length },
+    };
+  }
+
+  /* ---------------- Orders ---------------- */
+
+  private orderWhere(q: AccListQuery, r: { from: Date; to: Date }): Prisma.OrderWhereInput {
+    const and: Prisma.OrderWhereInput[] = [{ placedAt: { gte: r.from, lt: r.to } }];
+    const s = orderSearch(q.q);
+    if (s) and.push(s);
+    if (q.method) and.push({ paymentMethod: q.method });
+    if (q.orderStatus) and.push({ status: q.orderStatus as Prisma.EnumOrderStatusFilter['equals'] });
+    return { AND: and };
+  }
+
+  private filterState(rows: AccOrderRowDto[], status?: string) {
+    if (!status || status === 'ALL') return rows;
+    if (status === 'NEEDS_REVIEW') return rows.filter((r) => r.needsReview);
+    return rows.filter((r) => r.settlement === status);
+  }
+
+  async orders(q: AccListQuery): Promise<AccOrderListDto> {
+    const r = this.range(q);
+    const all = (await this.moneyOrders(this.orderWhere(q, r))).map(orderRow);
+    const live = all.filter((x) => x.settlement !== 'CANCELLED');
+    const settled = live.filter((x) => x.settlement === 'PAID');
+    const floating = live.filter((x) => Number(x.outstanding) > 0);
+    const sum = (rows: AccOrderRowDto[], k: 'due' | 'outstanding') => money(rows.reduce((s, x) => s + Number(x[k]), 0));
+    return {
+      ...pageOf(this.filterState(all, q.status), q.page ?? 1, q.pageSize ?? 20),
+      summary: {
+        volume: sum(live, 'due'),
+        orders: live.length,
+        settled: sum(settled, 'due'),
+        settledOrders: settled.length,
+        floating: sum(floating, 'outstanding'),
+        floatingOrders: floating.length,
+        floatingCod: floating.filter((x) => x.paymentMethod === 'CASH_ON_DELIVERY').length,
+        floatingOnline: floating.filter((x) => x.paymentMethod === 'ONLINE_CARD').length,
+        review: live.filter((x) => x.needsReview).length,
+      },
+    };
+  }
+
+  async order(id: string): Promise<AccOrderDetailDto> {
+    const o = await this.prisma.order.findUnique({
+      where: { id },
+      select: {
+        ...ORDER_MONEY_SELECT,
+        discountLabel: true,
+        shipPhone: true,
+        shipLine1: true,
+        shipLine2: true,
+        shipDistrict: true,
+        shipProvince: true,
+        shipPostal: true,
+        user: { select: { fullName: true, email: true, phone: true } },
+        items: { orderBy: { productName: 'asc' } },
+        codCollections: { orderBy: { createdAt: 'asc' }, include: { collectedBy: person, handoverLine: { select: { handover: { select: { number: true } } } } } },
+        creditNotes: { orderBy: { issuedAt: 'asc' } },
+        events: { orderBy: { createdAt: 'asc' }, include: { actor: person } },
+        exceptions: { where: { area: 'FINANCE' }, orderBy: { detectedAt: 'desc' }, select: { id: true, number: true, title: true, status: true, severity: true, detectedAt: true } },
+      },
+    });
+    if (!o) throw new NotFoundException('Order not found');
+    const base = orderRow({ ...o, exceptions: o.exceptions.filter((e) => e.status !== 'RESOLVED') });
+    const [adjustments, refunds] = await Promise.all([this.adjustments.forOrder(id), this.adjustments.refundsForOrder(id)]);
+    return {
+      ...base,
+      customerEmail: o.user.email,
+      customerPhone: o.user.phone ?? o.shipPhone,
+      address: joinAddress(o.shipLine1, o.shipLine2, o.shipCity, o.shipDistrict, o.shipProvince, o.shipPostal),
+      subtotal: money(o.subtotal),
+      deliveryFee: money(o.deliveryFee),
+      discountLabel: o.discountLabel,
+      paidAt: o.paidAt?.toISOString() ?? null,
+      deliveredAt: o.deliveredAt?.toISOString() ?? null,
+      items: o.items.map((i) => ({
+        id: i.id,
+        sku: i.sku,
+        name: i.productName,
+        brand: i.brandName,
+        variant: i.variantName,
+        packLabel: i.packLabel,
+        unitsPerPack: i.unitsPerPack,
+        moq: i.moq,
+        orderIncrement: i.orderIncrement,
+        quantity: i.quantity,
+        unitPrice: money(i.unitPrice),
+        lineTotal: money(i.lineTotal),
+      })),
+      codCollections: o.codCollections.map((c) => ({ id: c.id, amount: money(c.amount), by: personName(c.collectedBy), at: c.createdAt.toISOString(), note: c.note, handover: c.handoverLine ? handoverRef(c.handoverLine.handover.number) : null })),
+      creditNotes: o.creditNotes.map((c) => ({ id: c.id, number: creditNoteNumber(c.number, c.issuedAt), amount: money(c.amount), reason: c.reason, at: c.issuedAt.toISOString() })),
+      adjustments,
+      refunds,
+      exceptions: o.exceptions.map((e) => ({ id: e.id, reference: exceptionRef(e.number), title: e.title, status: e.status, severity: e.severity, at: e.detectedAt.toISOString() })),
+      timeline: o.events.map((e) => ({ status: e.status, note: e.note, by: personName(e.actor), at: e.createdAt.toISOString() })),
     };
   }
 
