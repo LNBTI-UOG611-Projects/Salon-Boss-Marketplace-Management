@@ -1,0 +1,248 @@
+import { Injectable } from '@nestjs/common';
+import {
+  adjustmentRef,
+  creditNoteNumber,
+  handoverRef,
+  orderNumber,
+  refundRef,
+  type AccActivityDto,
+  type AccAttentionItemDto,
+  type AccDashboardDto,
+  type Period,
+} from '@bossone/shared';
+import { Prisma } from '@prisma/client';
+import { DAY, personName } from '../common/actor';
+import { periodRange } from '../insights/range';
+import { PrismaService } from '../prisma/prisma.service';
+import type { AccListQuery } from './dto';
+import {
+  cents,
+  customerName,
+  exceptionRef,
+  expenseRef,
+  money,
+  ORDER_MONEY_SELECT,
+  returnRef,
+  settle,
+  type MoneyOrder,
+} from './ledger';
+
+/** Most rows one list reads before it filters in memory (money states depend on adjustments). */
+const SCAN_LIMIT = 5000;
+const person = { select: { fullName: true, email: true } } as const;
+/** Colombo calendar day (YYYY-MM-DD) of an instant. */
+const colomboDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+
+/**
+ * Read side of the Accountant workspace. Every figure comes from the shared order, payment,
+ * cash, credit-note, refund and expense records — no number is stored twice or typed in.
+ */
+@Injectable()
+export class AccountantService {
+  constructor(
+    private readonly prisma: PrismaService,
+  ) {}
+
+  range(q: { period?: Period; from?: string; to?: string }, fallback: Period = 'LAST_30') {
+    const r = periodRange(q.period ?? fallback, q.from, q.to);
+    return { from: new Date(r.from), to: new Date(r.to), days: r.days };
+  }
+
+  private async moneyOrders(where: Prisma.OrderWhereInput): Promise<MoneyOrder[]> {
+    return this.prisma.order.findMany({ where, select: ORDER_MONEY_SELECT, orderBy: { placedAt: 'desc' }, take: SCAN_LIMIT });
+  }
+
+  /* ---------------- Dashboard ---------------- */
+
+  async dashboard(q: AccListQuery): Promise<AccDashboardDto> {
+    const r = this.range(q, 'TODAY');
+    const inRange = { gte: r.from, lt: r.to };
+    const [placed, onlinePaid, codRows, refunds, credits, expenses, openOrders, heldCash, handovers, pendingAdj, openReturns, exceptions, onlineInRange] = await Promise.all([
+      this.moneyOrders({ placedAt: inRange, status: { not: 'CANCELLED' } }),
+      this.prisma.order.aggregate({ where: { paymentMethod: 'ONLINE_CARD', paymentStatus: { in: ['PAID', 'REFUNDED'] }, paidAt: inRange }, _sum: { total: true }, _count: true }),
+      this.prisma.codCollection.findMany({ where: { createdAt: inRange }, select: { amount: true, createdAt: true } }),
+      this.prisma.refundPayment.aggregate({ where: { paidAt: inRange }, _sum: { amount: true } }),
+      this.prisma.creditNote.aggregate({ where: { issuedAt: inRange }, _sum: { amount: true } }),
+      this.prisma.expense.aggregate({ where: { status: 'PAID', expenseDate: { gte: new Date(colomboDay(r.from) + 'T00:00:00Z'), lt: new Date(colomboDay(r.to) + 'T00:00:00Z') } }, _sum: { amount: true } }),
+      this.moneyOrders({ status: { not: 'CANCELLED' }, OR: [{ paymentStatus: { not: 'PAID' } }, { adjustments: { some: { status: 'APPROVED' } } }] }),
+      this.prisma.codCollection.aggregate({ where: { handoverLine: null }, _sum: { amount: true } }),
+      this.prisma.cashHandover.aggregate({ where: { handedOverAt: inRange }, _sum: { countedAmount: true } }),
+      this.prisma.financialAdjustment.count({ where: { status: 'PENDING_APPROVAL' } }),
+      this.prisma.returnCase.findMany({ where: { status: 'OPEN' }, select: { id: true, number: true, createdAt: true, order: { select: { id: true, number: true, placedAt: true, total: true, shipName: true, user: person } } }, take: 10, orderBy: { createdAt: 'asc' } }),
+      this.prisma.businessException.findMany({ where: { area: 'FINANCE', status: { not: 'RESOLVED' } }, orderBy: [{ severity: 'desc' }, { detectedAt: 'asc' }], take: 20, include: { order: { select: { number: true, placedAt: true, shipName: true, user: person } } } }),
+      this.moneyOrders({ paymentMethod: 'ONLINE_CARD', placedAt: inRange }),
+    ]);
+
+    // COD orders marked paid before collection records existed (older or imported data): count the
+    // order's own collected amount on its paid date so every screen agrees with the order ledger.
+    const legacyCod = await this.prisma.order.findMany({ where: { paymentMethod: 'CASH_ON_DELIVERY', codCollected: { gt: 0 }, codCollections: { none: {} }, paidAt: inRange }, select: { codCollected: true, paidAt: true } });
+    for (const o of legacyCod) codRows.push({ amount: o.codCollected, createdAt: o.paidAt! });
+
+    const revenue = cents(placed.reduce((s, o) => s + Number(o.total), 0));
+    const codCollected = cents(codRows.reduce((s, c) => s + Number(c.amount), 0));
+    const confirmed = cents(Number(onlinePaid._sum.total ?? 0) + codCollected);
+    const pendingList = openOrders.map((o) => ({ o, s: settle(o) })).filter((x) => x.s.outstanding > 0);
+    const pending = cents(pendingList.reduce((s, x) => s + x.s.outstanding, 0));
+    const refundTotal = cents(Number(refunds._sum.amount ?? 0) + Number(credits._sum.amount ?? 0));
+    const expenseTotal = Number(expenses._sum.amount ?? 0);
+
+    // Cost of goods from recorded unit costs; lines without a cost are counted, not guessed.
+    const items = placed.length
+      ? await this.prisma.orderItem.findMany({ where: { orderId: { in: placed.map((o) => o.id) } }, select: { sku: true, productName: true, variantName: true, quantity: true, unitsPerPack: true, lineTotal: true, variant: { select: { unitCost: true } } } })
+      : [];
+    let cogs = 0;
+    let uncosted = 0;
+    const bySku = new Map<string, { name: string; sku: string; units: number; per: number | null; value: number }>();
+    for (const it of items) {
+      if (it.variant?.unitCost != null) cogs += Number(it.variant.unitCost) * it.quantity;
+      else uncosted++;
+      const row = bySku.get(it.sku) ?? { name: `${it.productName} ${it.variantName}`.trim(), sku: it.sku, units: 0, per: it.unitsPerPack, value: 0 };
+      row.units += it.quantity;
+      row.value += Number(it.lineTotal);
+      bySku.set(it.sku, row);
+    }
+    cogs = cents(cogs);
+
+    // COD in the period
+    const codPlaced = placed.filter((o) => o.paymentMethod === 'CASH_ON_DELIVERY');
+    const codExpected = cents(codPlaced.reduce((s, o) => s + settle(o).due, 0));
+    const codPaidOnPlaced = cents(codPlaced.reduce((s, o) => s + Number(o.codCollected), 0));
+    const activeCod = codPlaced.filter((o) => settle(o).outstanding > 0).length;
+
+    // Online in the period
+    const online = { verified: 0, verifiedCount: 0, pending: 0, pendingCount: 0, failed: 0, failedCount: 0, review: 0, reviewCount: 0 };
+    for (const o of onlineInRange) {
+      const t = Number(o.total);
+      if (o.exceptions.length) (online.review += t), online.reviewCount++;
+      else if (o.paymentStatus === 'PAID' || o.paymentStatus === 'REFUNDED') (online.verified += t), online.verifiedCount++;
+      else if (o.paymentStatus === 'FAILED') (online.failed += t), online.failedCount++;
+      else if (o.status !== 'CANCELLED') (online.pending += t), online.pendingCount++;
+    }
+
+    // Daily trend
+    const trendMap = new Map<string, { sales: number; received: number }>();
+    for (let t = r.from.getTime(); t < r.to.getTime(); t += DAY) trendMap.set(colomboDay(new Date(t + 6 * 3_600_000)), { sales: 0, received: 0 });
+    for (const o of placed) {
+      const d = trendMap.get(colomboDay(o.placedAt));
+      if (d) d.sales += Number(o.total);
+    }
+    for (const c of codRows) {
+      const d = trendMap.get(colomboDay(c.createdAt));
+      if (d) d.received += Number(c.amount);
+    }
+    const paidOnline = await this.prisma.order.findMany({ where: { paymentMethod: 'ONLINE_CARD', paymentStatus: { in: ['PAID', 'REFUNDED'] }, paidAt: inRange }, select: { total: true, paidAt: true } });
+    for (const o of paidOnline) {
+      const d = o.paidAt && trendMap.get(colomboDay(o.paidAt));
+      if (d) d.received += Number(o.total);
+    }
+
+    // Needs attention
+    const attention: AccAttentionItemDto[] = [];
+    for (const e of exceptions.slice(0, 5)) {
+      const exp = e.expectedAmount ? Number(e.expectedAmount) : null;
+      const act = e.actualAmount ? Number(e.actualAmount) : null;
+      attention.push({
+        kind: 'EXCEPTION',
+        title: e.title,
+        reference: e.order ? orderNumber(e.order.number, e.order.placedAt) : exceptionRef(e.number),
+        party: e.order ? personName(e.order.user) ?? e.order.shipName : null,
+        expected: exp === null ? null : money(exp),
+        recorded: act === null ? null : money(act),
+        difference: exp !== null && act !== null ? money(act - exp) : null,
+        priority: e.severity === 'CRITICAL' || e.severity === 'HIGH' ? (e.severity === 'CRITICAL' ? 'CRITICAL' : 'HIGH') : 'MEDIUM',
+        href: '/accountant/differences',
+      });
+    }
+    for (const x of pendingList.filter((p) => p.o.paymentMethod === 'CASH_ON_DELIVERY' && p.o.status === 'DELIVERED' && p.s.paid > 0).slice(0, 3)) {
+      attention.push({ kind: 'COD_SHORTFALL', title: 'COD collection below the amount due', reference: orderNumber(x.o.number, x.o.placedAt), party: customerName(x.o), expected: money(x.s.due), recorded: money(x.s.paid), difference: money(x.s.paid - x.s.due), priority: 'CRITICAL', href: `/accountant/orders?order=${x.o.id}` });
+    }
+    const hourAgo = Date.now() - 3_600_000;
+    for (const x of pendingList.filter((p) => p.s.state === 'PENDING_GATEWAY' && p.o.placedAt.getTime() < hourAgo).slice(0, 2)) {
+      attention.push({ kind: 'ONLINE_PENDING', title: 'Online payment not confirmed by the provider', reference: orderNumber(x.o.number, x.o.placedAt), party: customerName(x.o), expected: money(x.s.due), recorded: money(0), difference: money(-x.s.due), priority: 'HIGH', href: '/accountant/online-payments' });
+    }
+    for (const rc of openReturns.slice(0, 2)) {
+      attention.push({ kind: 'REFUND_DECISION', title: 'Customer return waiting for your decision', reference: returnRef(rc.number), party: personName(rc.order.user) ?? rc.order.shipName, expected: money(rc.order.total), recorded: null, difference: null, priority: 'MEDIUM', href: `/accountant/refunds?case=${rc.id}` });
+    }
+    if (pendingAdj) attention.push({ kind: 'ADJUSTMENT_APPROVAL', title: `${pendingAdj} adjustment(s) waiting for approval`, reference: 'Approvals', party: null, expected: null, recorded: null, difference: null, priority: 'MEDIUM', href: '/accountant/approvals' });
+
+    const activity = (await this.transactionRows(r.from, r.to)).slice(0, 8);
+    const handoversWaiting = await this.prisma.codCollection.groupBy({ by: ['collectedById'], where: { handoverLine: null } });
+
+    return {
+      range: { from: r.from.toISOString(), to: r.to.toISOString(), days: r.days },
+      kpis: {
+        revenue: money(revenue),
+        revenueOrders: placed.length,
+        confirmed: money(confirmed),
+        pending: money(pending),
+        pendingOrders: pendingList.length,
+        expenses: money(expenseTotal),
+        refunds: money(refundTotal),
+        cogs: money(cogs),
+        profit: money(revenue - refundTotal - cogs - expenseTotal),
+        uncostedLines: uncosted,
+        unresolvedDifferences: exceptions.length,
+        criticalDifferences: exceptions.filter((e) => e.severity === 'CRITICAL' || e.severity === 'HIGH').length,
+      },
+      cod: {
+        expected: money(codExpected),
+        collected: money(codPaidOnPlaced),
+        awaitingCollection: money(Math.max(0, codExpected - codPaidOnPlaced)),
+        awaitingHandover: money(heldCash._sum.amount),
+        handedOver: money(handovers._sum.countedAmount),
+        activeOrders: activeCod,
+        collectionRecords: codRows.length,
+      },
+      online: {
+        verified: money(online.verified),
+        verifiedCount: online.verifiedCount,
+        pending: money(online.pending),
+        pendingCount: online.pendingCount,
+        failed: money(online.failed),
+        failedCount: online.failedCount,
+        review: money(online.review),
+        reviewCount: online.reviewCount,
+      },
+      trend: [...trendMap.entries()].map(([date, v]) => ({ date, sales: cents(v.sales), received: cents(v.received) })),
+      attention: attention.slice(0, 8),
+      activity,
+      topProducts: [...bySku.values()]
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 5)
+        .map((p) => ({ name: p.name, sku: p.sku, units: p.units, packs: p.per ? Math.round((p.units / p.per) * 10) / 10 : null, value: money(p.value) })),
+      counts: { approvals: pendingAdj + openReturns.length, refundsWaiting: openReturns.length, handoversWaiting: handoversWaiting.length },
+    };
+  }
+
+  /* ---------------- Transactions ---------------- */
+
+  /** Every money movement in a window, newest first. */
+  async transactionRows(from: Date, to: Date): Promise<AccActivityDto[]> {
+    const inRange = { gte: from, lt: to };
+    const day = (d: Date) => new Date(colomboDay(d) + 'T00:00:00Z');
+    const orderSel = { id: true, number: true, placedAt: true, shipName: true, user: person } as const;
+    const [online, cod, legacyCod, handovers, refunds, credits, adjustments, expenses] = await Promise.all([
+      this.prisma.order.findMany({ where: { paymentMethod: 'ONLINE_CARD', paymentStatus: { in: ['PAID', 'REFUNDED'] }, paidAt: inRange }, select: { ...orderSel, total: true, paidAt: true, paymentRef: true }, take: 1000 }),
+      this.prisma.codCollection.findMany({ where: { createdAt: inRange }, include: { collectedBy: person, order: { select: orderSel } }, take: 1000 }),
+      // COD orders marked paid before collection records existed.
+      this.prisma.order.findMany({ where: { paymentMethod: 'CASH_ON_DELIVERY', codCollected: { gt: 0 }, codCollections: { none: {} }, paidAt: inRange }, select: { ...orderSel, codCollected: true, paidAt: true }, take: 1000 }),
+      this.prisma.cashHandover.findMany({ where: { handedOverAt: inRange }, include: { deliverer: person, receivedBy: person }, take: 1000 }),
+      this.prisma.refundPayment.findMany({ where: { paidAt: inRange }, include: { paidBy: person, order: { select: orderSel } }, take: 1000 }),
+      this.prisma.creditNote.findMany({ where: { issuedAt: inRange }, include: { issuedBy: person, order: { select: orderSel } }, take: 1000 }),
+      this.prisma.financialAdjustment.findMany({ where: { status: 'APPROVED', decidedAt: inRange }, include: { decidedBy: person, order: { select: orderSel } }, take: 1000 }),
+      this.prisma.expense.findMany({ where: { status: 'PAID', expenseDate: { gte: day(from), lt: day(to) } }, include: { createdBy: person }, take: 1000 }),
+    ]);
+    const on = (o: { number: number; placedAt: Date }) => orderNumber(o.number, o.placedAt);
+    const rows: AccActivityDto[] = [
+      ...online.map((o) => ({ id: `op-${o.id}`, kind: 'ONLINE_PAYMENT' as const, title: 'Online payment confirmed', reference: o.paymentRef ? `${on(o)} · ${o.paymentRef}` : on(o), amount: money(o.total), direction: 1 as const, party: customerName(o), by: 'Payment provider', at: o.paidAt!.toISOString() })),
+      ...cod.map((c) => ({ id: `cod-${c.id}`, kind: 'COD_COLLECTION' as const, title: 'COD cash collected', reference: on(c.order), amount: money(c.amount), direction: 1 as const, party: customerName(c.order), by: personName(c.collectedBy), at: c.createdAt.toISOString() })),
+      ...legacyCod.map((o) => ({ id: `codl-${o.id}`, kind: 'COD_COLLECTION' as const, title: 'COD cash collected (recorded on the order)', reference: on(o), amount: money(o.codCollected), direction: 1 as const, party: customerName(o), by: null, at: o.paidAt!.toISOString() })),
+      ...handovers.map((h) => ({ id: `hnd-${h.id}`, kind: 'CASH_HANDOVER' as const, title: Number(h.difference) === 0 ? 'Cash handed over' : 'Cash handed over with a difference', reference: handoverRef(h.number), amount: money(h.countedAmount), direction: 0 as const, party: personName(h.deliverer), by: personName(h.receivedBy), at: h.handedOverAt.toISOString() })),
+      ...refunds.map((f) => ({ id: `rf-${f.id}`, kind: 'REFUND' as const, title: 'Refund paid', reference: `${refundRef(f.number)} · ${on(f.order)}`, amount: money(f.amount), direction: -1 as const, party: customerName(f.order), by: personName(f.paidBy), at: f.paidAt.toISOString() })),
+      ...credits.map((c) => ({ id: `cn-${c.id}`, kind: 'CREDIT_NOTE' as const, title: 'Credit note issued', reference: `${creditNoteNumber(c.number, c.issuedAt)} · ${on(c.order)}`, amount: money(c.amount), direction: 0 as const, party: customerName(c.order), by: personName(c.issuedBy), at: c.issuedAt.toISOString() })),
+      ...adjustments.map((a) => ({ id: `adj-${a.id}`, kind: 'ADJUSTMENT' as const, title: 'Financial adjustment approved', reference: `${adjustmentRef(a.number)} · ${on(a.order)}`, amount: money(a.difference), direction: 0 as const, party: customerName(a.order), by: personName(a.decidedBy), at: a.decidedAt!.toISOString() })),
+      ...expenses.map((e) => ({ id: `exp-${e.id}`, kind: 'EXPENSE' as const, title: e.description, reference: expenseRef(e.number, e.expenseDate), amount: money(e.amount), direction: -1 as const, party: e.payee, by: personName(e.createdBy), at: (e.paidAt ?? e.expenseDate).toISOString() })),
+    ];
+    return rows.sort((a, b) => b.at.localeCompare(a.at));
+  }
+}
