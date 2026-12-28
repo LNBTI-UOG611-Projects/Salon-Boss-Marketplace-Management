@@ -1,13 +1,37 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { adjustmentRef, orderNumber, refundRef, type AccAdjustmentDto, type AccDifferenceDto, type AccDifferenceListDto, type AccRefundPaymentDto, type DifferenceReviewState } from '@bossone/shared';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  adjustmentRef,
+  orderNumber,
+  refundRef,
+  type AccAdjustmentDto,
+  type AccDifferenceDto,
+  type AccDifferenceListDto,
+  type AccRefundCaseDto,
+  type AccRefundListDto,
+  type AccRefundPaymentDto,
+  type DifferenceReviewState,
+  type RefundStage,
+} from '@bossone/shared';
 import { Prisma } from '@prisma/client';
 import type { AuthUser } from '../auth/auth-user';
-import { personName } from '../common/actor';
+import { AuditService } from '../audit/audit.service';
+import { actorOf, clean, personName } from '../common/actor';
 import { ExceptionsService } from '../exceptions/exceptions.service';
 import { periodRange } from '../insights/range';
 import { PrismaService } from '../prisma/prisma.service';
-import type { AccListQuery, DifferenceReviewDto } from './dto';
-import { customerName, exceptionRef, money, ORDER_MONEY_SELECT, returnRef, settle } from './ledger';
+import type { AccListQuery, DifferenceReviewDto, RecordRefundDto } from './dto';
+import {
+  cents,
+  customerName,
+  exceptionRef,
+  money,
+  numberFrom,
+  ORDER_MONEY_SELECT,
+  orderSearch,
+  pageOf,
+  returnRef,
+  settle,
+} from './ledger';
 
 const person = { select: { fullName: true, email: true } } as const;
 const orderBrief = { select: { id: true, number: true, placedAt: true, shipName: true, shipLabel: true, shipCity: true, user: person } } as const;
@@ -25,6 +49,7 @@ type RefundRecord = Prisma.RefundPaymentGetPayload<{ include: typeof refundInclu
 export class AdjustmentsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
     private readonly exceptions: ExceptionsService,
   ) {}
 
@@ -81,6 +106,109 @@ export class AdjustmentsService {
   async refundsForOrder(orderId: string): Promise<AccRefundPaymentDto[]> {
     const rows = await this.prisma.refundPayment.findMany({ where: { orderId }, include: refundInclude, orderBy: { paidAt: 'asc' } });
     return rows.map((f) => this.refundDto(f));
+  }
+
+  async refunds(q: AccListQuery): Promise<AccRefundListDto> {
+    const r = periodRange(q.period ?? 'LAST_90', q.from, q.to);
+    const term = q.q?.trim();
+    const search = orderSearch(term);
+    const n = term && /^RT-\d+$/i.test(term) ? numberFrom(term) : null;
+    const cases = await this.prisma.returnCase.findMany({
+      where: {
+        createdAt: { gte: new Date(r.from), lt: new Date(r.to) },
+        ...(q.method ? { order: { paymentMethod: q.method } } : {}),
+        ...(term ? { OR: [...(n ? [{ number: n }] : []), ...(search ? [{ order: search }] : [])] } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 2000,
+      include: {
+        order: { select: ORDER_MONEY_SELECT },
+        lines: { include: { orderItem: { select: { productName: true, variantName: true, unitPrice: true } } } },
+        refundPayments: { select: { amount: true } },
+        inspection: { select: { note: true } },
+      },
+    });
+    const rows: AccRefundCaseDto[] = cases.map((c) => {
+      const s = settle(c.order);
+      const eligibleLines = cents(c.lines.reduce((sum, l) => sum + (l.verifiedQty ?? l.requestedQty) * Number(l.orderItem.unitPrice), 0));
+      const refunded = cents(c.refundPayments.reduce((sum, p) => sum + Number(p.amount), 0));
+      const eligible = cents(Math.min(eligibleLines, s.paid));
+      const outcome = c.decidedOutcome;
+      let stage: RefundStage;
+      if (c.status === 'OPEN') stage = 'WAITING_REVIEW';
+      else if (c.status === 'CLOSED') stage = outcome === 'REPLACEMENT' ? 'NOT_REFUNDED' : 'COMPLETED';
+      else stage = outcome === 'REPLACEMENT' ? 'NOT_REFUNDED' : 'IN_PROGRESS';
+      return {
+        orderId: c.orderId,
+        orderNumber: orderNumber(c.order.number, c.order.placedAt),
+        customerId: c.customerId,
+        customer: customerName(c.order),
+        branch: [c.order.shipLabel, c.order.shipCity].filter(Boolean).join(' · '),
+        returnCaseId: c.id,
+        returnRef: returnRef(c.number),
+        status: c.status,
+        stage,
+        requestedOutcome: c.requestedOutcome,
+        decidedOutcome: outcome,
+        paymentMethod: c.order.paymentMethod,
+        orderTotal: money(c.order.total),
+        orderPaid: money(s.paid),
+        eligible: money(eligible),
+        refunded: money(refunded),
+        remaining: money(Math.max(0, eligible - refunded)),
+        reasonSummary: c.customerNote ?? c.inspection?.note ?? '—',
+        itemsSummary: c.lines.map((l) => `${l.verifiedQty ?? l.requestedQty}× ${l.orderItem.productName} ${l.orderItem.variantName}`.trim()).join(', '),
+        createdAt: c.createdAt.toISOString(),
+      };
+    });
+    const filtered = q.status && q.status !== 'ALL' ? rows.filter((x) => x.stage === q.status) : rows;
+    const payouts = await this.prisma.refundPayment.findMany({ where: { paidAt: { gte: new Date(r.from), lt: new Date(r.to) } }, include: refundInclude, orderBy: { paidAt: 'desc' }, take: 50 });
+    return {
+      ...pageOf(filtered, q.page ?? 1, q.pageSize ?? 20),
+      summary: {
+        cases: rows.length,
+        requested: money(rows.reduce((s, x) => s + Number(x.eligible), 0)),
+        waiting: rows.filter((x) => x.stage === 'WAITING_REVIEW').length,
+        inProgress: rows.filter((x) => x.stage === 'IN_PROGRESS').length,
+        completed: rows.filter((x) => x.stage === 'COMPLETED').length,
+        paidOut: money(payouts.reduce((s, p) => s + Number(p.amount), 0)),
+      },
+      payouts: payouts.map((f) => this.refundDto(f)),
+    };
+  }
+
+  /**
+   * Records money paid back to a customer. It can never exceed what was actually received for the
+   * order (minus earlier refunds), and for a return it can't exceed the value of the returned units.
+   */
+  async recordRefund(user: AuthUser, body: RecordRefundDto): Promise<AccRefundPaymentDto> {
+    const order = await this.prisma.order.findUnique({ where: { id: body.orderId }, select: ORDER_MONEY_SELECT });
+    if (!order) throw new NotFoundException('Order not found');
+    const amount = cents(body.amount);
+    const created = await this.prisma.$transaction(
+      async (tx) => {
+        const refundedBefore = Number((await tx.refundPayment.aggregate({ where: { orderId: order.id }, _sum: { amount: true } }))._sum.amount ?? 0);
+        const paid = settle(order).paid;
+        if (paid <= 0) throw new BadRequestException('No payment has been received for this order, so there is nothing to refund');
+        if (amount > cents(paid - refundedBefore)) throw new BadRequestException(`At most LKR ${money(Math.max(0, paid - refundedBefore))} can still be refunded on this order`);
+        if (body.returnCaseId) {
+          const rc = await tx.returnCase.findUnique({ where: { id: body.returnCaseId }, include: { lines: { include: { orderItem: { select: { unitPrice: true } } } }, refundPayments: { select: { amount: true } } } });
+          if (!rc || rc.orderId !== order.id) throw new BadRequestException('This return does not belong to the order');
+          if (rc.decidedOutcome !== 'REFUND') throw new BadRequestException('Decide the return as a refund before paying it out');
+          const eligible = rc.lines.reduce((s, l) => s + (l.verifiedQty ?? l.requestedQty) * Number(l.orderItem.unitPrice), 0);
+          const done = rc.refundPayments.reduce((s, p) => s + Number(p.amount), 0);
+          if (amount > cents(eligible - done)) throw new BadRequestException(`At most LKR ${money(Math.max(0, eligible - done))} is refundable for the returned units`);
+        }
+        const row = await tx.refundPayment.create({
+          data: { orderId: order.id, customerId: order.userId, returnCaseId: body.returnCaseId ?? null, amount: amount.toFixed(2), method: body.method, reference: body.reference.trim(), note: clean(body.note), paidById: user.id },
+          include: refundInclude,
+        });
+        await this.audit.record({ ...actorOf(user), action: 'refund.paid', entityType: 'RefundPayment', entityId: row.id, newValues: { order: order.id, amount, method: body.method, reference: body.reference.trim(), returnCase: body.returnCaseId ?? null }, reason: clean(body.note) }, tx);
+        return row;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+    return this.refundDto(created);
   }
 
   /* ---------------- Payment differences ---------------- */

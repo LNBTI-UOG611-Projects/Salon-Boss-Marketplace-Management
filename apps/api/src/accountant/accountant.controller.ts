@@ -5,7 +5,7 @@ import { CurrentUser, RequirePermissions } from '../auth/decorators';
 import { AccountantService } from './accountant.service';
 import { AdjustmentsService } from './adjustments.service';
 import { CashService } from './cash.service';
-import { AccListQuery, ClosingDayQuery, DifferenceReviewDto, RecordHandoverDto } from './dto';
+import { AccListQuery, ClosingDayQuery, DifferenceReviewDto, RecordHandoverDto, RecordRefundDto } from './dto';
 
 /**
  * Accountant workspace API. Every route needs a signed-in staff account with `finance.close`
@@ -98,6 +98,20 @@ export class AccountantController {
   @Post('differences/:key/review')
   reviewDifference(@CurrentUser() user: AuthUser, @Param('key', ParseUUIDPipe) key: string, @Body() body: DifferenceReviewDto) {
     return this.corrections.reviewDifference(user, key, body);
+  }
+
+  /* ---- Financial operations ---- */
+
+  @RequirePermissions('finance.close', 'returns.decide')
+  @Get('refunds')
+  refunds(@Query() q: AccListQuery) {
+    return this.corrections.refunds(q);
+  }
+
+  @RequirePermissions('finance.close', 'returns.decide')
+  @Post('refunds')
+  recordRefund(@CurrentUser() user: AuthUser, @Body() body: RecordRefundDto) {
+    return this.corrections.recordRefund(user, body);
   }
 
   /* ---- Records ---- */
