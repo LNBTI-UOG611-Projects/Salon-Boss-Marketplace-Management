@@ -3,7 +3,9 @@ import {
   adjustmentRef,
   creditNoteNumber,
   handoverRef,
+  invoiceNumber,
   orderNumber,
+  receiptNumber,
   refundRef,
   type AccActivityDto,
   type AccAttentionItemDto,
@@ -11,6 +13,8 @@ import {
   type AccCustomerListDto,
   type AccCustomerRowDto,
   type AccDashboardDto,
+  type AccDocumentListDto,
+  type AccDocumentRowDto,
   type AccOnlinePaymentListDto,
   type AccOnlinePaymentRowDto,
   type AccOrderDetailDto,
@@ -459,6 +463,27 @@ export class AccountantService {
       issues: issues.map((e) => ({ reference: exceptionRef(e.number), title: e.title, orderNumber: e.order ? orderNumber(e.order.number, e.order.placedAt) : null })),
       recentOrders: orders.slice(0, 10).map(orderRow),
     };
+  }
+
+  /* ---------------- Documents ---------------- */
+
+  async documents(q: AccListQuery): Promise<AccDocumentListDto> {
+    const r = this.range(q);
+    const inRange = { gte: r.from, lt: r.to };
+    const search = orderSearch(q.q);
+    const [invoices, receipts, credits] = await Promise.all([
+      this.prisma.order.findMany({ where: { AND: [{ placedAt: inRange, status: { not: 'CANCELLED' } }, ...(search ? [search] : [])] }, select: { id: true, number: true, placedAt: true, total: true, paymentMethod: true, paymentStatus: true, shipLabel: true, shipCity: true, shipName: true, user: person }, take: SCAN_LIMIT }),
+      this.prisma.order.findMany({ where: { AND: [{ paidAt: inRange, paymentStatus: { in: ['PAID', 'REFUNDED'] } }, ...(search ? [search] : [])] }, select: { id: true, number: true, paidAt: true, placedAt: true, total: true, shipLabel: true, shipCity: true, shipName: true, user: person }, take: SCAN_LIMIT }),
+      this.prisma.creditNote.findMany({ where: { issuedAt: inRange, ...(search ? { order: search } : {}) }, include: { order: { select: { id: true, number: true, placedAt: true, shipLabel: true, shipCity: true, shipName: true, user: person } } }, take: SCAN_LIMIT }),
+    ]);
+    const branch = (o: { shipLabel: string; shipCity: string }) => [o.shipLabel, o.shipCity].filter(Boolean).join(' · ');
+    const rows: AccDocumentRowDto[] = [
+      ...invoices.map((o) => ({ key: `INV-${o.id}`, type: 'INVOICE' as const, number: invoiceNumber(o.number, o.placedAt), orderId: o.id, orderNumber: orderNumber(o.number, o.placedAt), creditNoteId: null, customer: customerName(o), branch: branch(o), amount: money(o.total), status: o.paymentStatus === 'PAID' ? 'PAID' : o.paymentStatus === 'REFUNDED' ? 'REFUNDED' : o.paymentMethod === 'CASH_ON_DELIVERY' ? 'COD_DUE' : 'AWAITING_PAYMENT', issuedAt: o.placedAt.toISOString() })),
+      ...receipts.map((o) => ({ key: `REC-${o.id}`, type: 'RECEIPT' as const, number: receiptNumber(o.number, o.paidAt!), orderId: o.id, orderNumber: orderNumber(o.number, o.placedAt), creditNoteId: null, customer: customerName(o), branch: branch(o), amount: money(o.total), status: 'SETTLED', issuedAt: o.paidAt!.toISOString() })),
+      ...credits.map((c) => ({ key: `CN-${c.id}`, type: 'CREDIT_NOTE' as const, number: creditNoteNumber(c.number, c.issuedAt), orderId: c.order.id, orderNumber: orderNumber(c.order.number, c.order.placedAt), creditNoteId: c.id, customer: customerName(c.order), branch: branch(c.order), amount: money(-Number(c.amount)), status: 'ADJUSTED', issuedAt: c.issuedAt.toISOString() })),
+    ].sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
+    const filtered = q.type ? rows.filter((x) => x.type === q.type) : rows;
+    return { ...pageOf(filtered, q.page ?? 1, q.pageSize ?? 20), summary: { total: rows.length, invoices: invoices.length, receipts: receipts.length, creditNotes: credits.length } };
   }
 
   /* ---------------- Transactions ---------------- */
